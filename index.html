@@ -622,15 +622,8 @@ function renderHome(){
  $("#app").innerHTML=html;
 }
 function allowanceCardHtml(sum){
- const items=[],seenGroup={};
- for(const a of sum.allowances){
-  if(a.mode==="highest"&&a.group){
-   if(seenGroup[a.group])continue;
-   seenGroup[a.group]=true;
-   const tiers=sum.allowances.filter(x=>x.group===a.group&&x.mode==="highest").sort((x,y)=>x.threshold-y.threshold);
-   items.push(tiers.find(t=>!t.met)||tiers[tiers.length-1]);
-  }else items.push(a);
- }
+ /* グループ内最高のみ（出勤時間手当等）も全段階を表示する。支給計算は allowanceResults 側で従来通り最高段階のみ */
+ const items=sum.allowances;
  let h='<div class="allow-card"><div class="at">手当</div>';
  for(const a of items){
   const cur=a.ruleType==="days"?sum.days:sum.hours;
@@ -639,6 +632,7 @@ function allowanceCardHtml(sum){
   const condTxt=a.ruleType==="none"?"無条件・ONにした月だけ支給":a.ruleType==="days"?a.threshold+"日で"+yen(a.amount):a.threshold+"時間で"+yen(a.amount);
   const title=a.ruleType==="none"?(a.applied?esc(a.name)+" 支給 "+yen(a.amountApplied||a.amount):esc(a.name)+" "+yen(a.amount))
    :a.applied?esc(a.name)+" 支給 "+yen(a.amountApplied||a.amount)
+   :a.met?esc(a.name)+" 達成 "+yen(a.amount)
    :esc(a.name)+"まで あと"+remainTxt;
   h+='<div class="allow-row"><div><div class="al">'+title+'</div><div class="as">'+condTxt+'</div></div>'+
    '<div class="ar"><span>'+(a.ruleType==="none"?"支給":"条件未達成でも支給")+'</span><label class="switch"><input type="checkbox" '+(a.granted?"checked":"")+' onchange="toggleOverride(\''+a.id+'\',this.checked)"><i></i></label></div>'+"</div>";
