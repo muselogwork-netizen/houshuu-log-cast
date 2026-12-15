@@ -202,6 +202,7 @@ function defaultConfig(){return{
  wage:{baseHourly:1300,nightHourly:1625,nightStart:"22:00",nightEnd:"05:00",roundingMode:"floor",roundingUnitMinutes:15},
  categories:[
   {id:"dailyPay",label:"日払い",kind:"yen",unitPrice:1,backRate:0,step:1,builtin:true},
+  {id:"transportFee",label:"交通費",kind:"yen",unitPrice:1,backRate:0,step:1,builtin:true},
   {id:"namashibori",label:"生絞り",alias:"生",kind:"quantity",unitPrice:2000,backRate:30,step:0.5,builtin:true},
   {id:"drink",label:"ドリンク",alias:"d",kind:"quantity",unitPrice:1000,backRate:30,step:0.5,builtin:true},
   {id:"orishan",label:"推しシャン",kind:"quantity",unitPrice:1000,backRate:40,step:0.5,builtin:true},
@@ -212,7 +213,7 @@ function defaultConfig(){return{
   {id:"att120",name:"出勤時間手当",amount:30000,ruleType:"hours",threshold:120,group:"出勤時間手当",mode:"highest"},
   {id:"att140",name:"出勤時間手当",amount:50000,ruleType:"hours",threshold:140,group:"出勤時間手当",mode:"highest"}]}}
 const DEFAULT_PRICES=[["アネホ",2000,"drink"],["コカボム",2000,"drink"],["カフェパミニ",3000,"drink"],["ハーフポンパ",4000,"drink"],["白ワインハーフ",5000,"drink"],["赤ワインハーフ",5000,"drink"],["ポンパ",7000,"drink"],["カフェパ",8000,"drink"],["アスティ",10000,"drink"],["ノンアル1万",10000,"drink"],["白ワイン1万",10000,"drink"],["赤ワイン1万",10000,"drink"],["マバム",15000,"drink"],["ノンアル2万",20000,"drink"],["モエシロ",20000,"drink"],["ノンアル3万",30000,"drink"],["マッスルマッスル",30000,"drink"],["ヴーヴ白",30000,"drink"],["ヴーヴ黄",30000,"drink"],["モエアイス",35000,"drink"],["モエアイスロゼ",35000,"drink"],["モエネクロゼ",35000,"drink"],["推しシャン",40000,"orishan"],["ローランウルトラ",60000,"drink"],["推しシャンゴールド",60000,"orishan"],["推しシャンロゼ",80000,"orishan"],["ソウメイ",100000,"drink"],["ドンペリ",120000,"drink"],["エンジェルブラック",130000,"drink"],["エンジェルカラー",160000,"drink"],["アルマンドゴールド",170000,"drink"],["エンジェルロゼ",190000,"drink"],["アルマンドロゼ",270000,"drink"],["オーパスワン",350000,"drink"]];
-function defaultState(){return{version:1,shifts:[],cashTips:[],dailyPayEntries:[],monthActuals:[],monthGoals:[],yearGoals:[],
+function defaultState(){return{version:1,shifts:[],cashTips:[],dailyPayEntries:[],transportEntries:[],monthActuals:[],monthGoals:[],yearGoals:[],
  priceItems:DEFAULT_PRICES.map(p=>({name:p[0],price:p[1],target:p[2]})),
  allowanceOverrides:[],configVersions:[]}}
 let S=defaultState(), user=null, saveTimer=null;
@@ -234,7 +235,13 @@ const WD=["日","月","火","水","木","金","土"];
 function getConfig(ym){
  let best=null;
  for(const v of S.configVersions||[]){if(v.effectiveFromMonth<=ym&&(!best||v.effectiveFromMonth>best.effectiveFromMonth))best=v}
- return best?JSON.parse(JSON.stringify(best.config)):defaultConfig();
+ const cfg=best?JSON.parse(JSON.stringify(best.config)):defaultConfig();
+ /* 既存の保存済み設定にも交通費項目を補う */
+ if(!cfg.categories.some(c=>c.id==="transportFee")){
+  const i=cfg.categories.findIndex(c=>c.id==="dailyPay");
+  cfg.categories.splice(i>=0?i+1:0,0,{id:"transportFee",label:"交通費",kind:"yen",unitPrice:1,backRate:0,step:1,builtin:true});
+ }
+ return cfg;
 }
 function saveConfigFrom(ym,config){
  // 時給・読込項目はその月以降に反映する。ただし手当は反映範囲（当月のみ等）を壊さないよう、
@@ -343,7 +350,7 @@ const catOf=(cfg,id)=>cfg.categories.find(c=>c.id===id);
 /* ---------- calc ---------- */
 function toMin(t){if(!t)return null;const p=String(t).split(":");return (+p[0])*60+(+p[1]||0)}
 function shiftValues(s,cfg){
- const vals={dailyPay:s.dailyPay||0,namashibori:s.namashibori||0,drink:s.drink||0,orishan:s.orishan||0,chip:s.chip||0};
+ const vals={dailyPay:s.dailyPay||0,transportFee:s.transportFee||0,namashibori:s.namashibori||0,drink:s.drink||0,orishan:s.orishan||0,chip:s.chip||0};
  Object.assign(vals,s.extraItems||{});return vals;
 }
 function wageOf(s,cfg){
@@ -431,12 +438,16 @@ function monthSummary(ym){
   .reduce((a,t)=>a+(t.amount||0),0);
  /* 移行前の旧データが残っている場合も、旧・月合計上書き＋追加分として壊さない */
  const dailyPay=(act.dailyPayAmount==null)?dailyAuto+dailyExtra:act.dailyPayAmount+dailyExtra;
+ const transportAuto=shifts.reduce((a,s)=>a+(s.transportFee||0),0);
+ const transportExtra=(S.transportEntries||[]).filter(t=>(t.entryDate?monthOf(t.entryDate):t.month)===ym)
+  .reduce((a,t)=>a+(t.amount||0),0);
+ const transport=transportAuto+transportExtra;
  const furikomi=act.actualAmount||0;
  const cash=(S.cashTips||[]).filter(t=>(t.entryDate?monthOf(t.entryDate):t.month)===ym).reduce((a,t)=>a+(t.amount||0),0);
  const goal=((S.monthGoals||[]).find(g=>g.month===ym)||{}).amount||1000000;
  return{ym,cfg,shifts,days,minutes,hours,wage,back,backByCat,catTotals,allowances,allowanceTotal,
-  estimate,furikomi,dailyPay,dailyAuto,dailyExtra,dailyManual:act.dailyPayAmount!=null,cash,
-  tedori:furikomi+dailyPay,goal,furikomiInput:act.actualAmount!=null};
+  estimate,furikomi,dailyPay,dailyAuto,dailyExtra,dailyManual:act.dailyPayAmount!=null,transport,transportAuto,transportExtra,cash,
+  tedori:furikomi+dailyPay+transport,goal,furikomiInput:act.actualAmount!=null};
 }
 function yearSummary(y){
  const months=[];for(let m=1;m<=12;m++)months.push(monthSummary(y+"-"+pad(m)));
@@ -449,7 +460,7 @@ function yearSummary(y){
  const goal=((S.yearGoals||[]).find(g=>String(g.year)===String(y))||{}).amount||10000000;
  return{year:y,months,days:sum("days"),minutes:sum("minutes"),hours:sum("hours"),wage:sum("wage"),
   back:sum("back"),allowanceTotal:sum("allowanceTotal"),estimate:sum("estimate"),
-  furikomi:sum("furikomi"),dailyPay:sum("dailyPay"),dailyAuto:sum("dailyAuto"),dailyExtra:sum("dailyExtra"),cash:sum("cash"),
+  furikomi:sum("furikomi"),dailyPay:sum("dailyPay"),dailyAuto:sum("dailyAuto"),dailyExtra:sum("dailyExtra"),transport:sum("transport"),transportAuto:sum("transportAuto"),transportExtra:sum("transportExtra"),cash:sum("cash"),
   tedori:sum("tedori"),catTotals,backByCat,goal,cfg:getConfig(y+"-12"),
   furikomiInput:months.some(m=>m.furikomiInput),furikomiAllInput:months.every(m=>m.furikomiInput)};
 }
@@ -577,7 +588,7 @@ function renderHome(){
    '</span><span class="c-sval">'+disp(k)+"</span></div>";
  };
  const order=["estimate","tedori"];
- const statVals=[yen(sum.furikomi),yen(sum.dailyPay),yen(sum.back)];
+ const statVals=[yen(sum.furikomi),yen(sum.dailyPay),yen(sum.transport),yen(sum.back)];
  const fs=Math.max(13,Math.min(18,Math.floor(132/Math.max(...statVals.map(v=>v.length)))));
  const pencil='<span class="pencil">✎</span>';
  const cfg=sum.cfg;
@@ -597,7 +608,8 @@ function renderHome(){
   '<div class="stat"><div class="l">出勤日数</div><div class="v" style="font-size:'+fs+'px">'+sum.days+"日</div></div>"+
   '<div class="stat"><div class="l">バック合計</div><div class="v" style="font-size:'+fs+'px">'+yen(sum.back)+"</div></div>"+
   '<div class="stat" onclick="editActual(\'furikomi\')"><div class="l">振込'+pencil+'</div><div class="v'+(sum.furikomiInput?"":" un")+'" style="font-size:'+fs+'px">'+(sum.furikomiInput?yen(sum.furikomi):"未入力")+"</div></div>"+
-  '<div class="stat" style="grid-column:2/4" onclick="editActual(\'dailyPay\')"><div class="l">日払い'+pencil+'</div><div class="v" style="font-size:'+fs+'px">'+yen(sum.dailyPay)+"</div></div></div>";
+  '<div class="stat" onclick="editActual(\'dailyPay\')"><div class="l">日払い'+pencil+'</div><div class="v" style="font-size:'+fs+'px">'+yen(sum.dailyPay)+"</div></div>"+
+  '<div class="stat" onclick="editActual(\'transport\')"><div class="l">交通費'+pencil+'</div><div class="v" style="font-size:'+fs+'px">'+yen(sum.transport)+"</div></div></div>";
  html+='<div class="cards">'+cardCats.map(c=>'<div class="mini"><div class="l"><i class="dot"></i>'+esc(c.label)+
   '</div><div class="v">'+num(sum.catTotals[c.id]||0)+"</div></div>").join("")+"</div>";
  html+='<button class="breakdown-btn" onclick="showBreakdown()">報酬見込の内訳を確認する</button>';
@@ -689,7 +701,7 @@ window.editActual=kind=>{
  if(view.mode==="year"){
   const y=view.year;let h="<h2>"+y+"年 月別</h2>";
   for(let m=1;m<=12;m++){const ym=y+"-"+pad(m),ms=monthSummary(ym);
-   const v=kind==="furikomi"?ms.furikomi:ms.dailyPay;
+   const v=kind==="furikomi"?ms.furikomi:kind==="transport"?ms.transport:ms.dailyPay;
    h+='<div class="listrow"><span>'+m+'月</span><b>'+yen(v)+'</b><button class="btn btn-sub btn-sm" onclick="editActualMonth(\''+ym+"','"+kind+'\')">編集</button></div>';
   }
   openSheet(h+'<button class="btn btn-sub" onclick="closeSheet()">閉じる</button>');return;
@@ -698,9 +710,9 @@ window.editActual=kind=>{
 };
 window.editActualMonth=(ym,kind)=>{
  const ms=monthSummary(ym);
- if(kind==="dailyPay"){
+ if(kind==="dailyPay"||kind==="transport"){
   const today=fmtDate(businessToday());
-  showDailyPayEntries(monthOf(today)===ym?today:ym+"-01",ym);return;
+  showMoneyEntries(kind,monthOf(today)===ym?today:ym+"-01",ym);return;
  }
  let h="<h2>"+ym.replace("-","年")+"月 振込</h2>"+
   '<div class="field"><label>金額（円）</label><input id="actIn" type="number" inputmode="numeric" value="'+(ms.furikomi||"")+'"></div>'+
@@ -719,51 +731,60 @@ window.saveActual=(ym,kind)=>{
  persist();closeSheet();render();
 };
 
-/* ---------- 日払いの追加分（書き忘れ用・日付付き） ---------- */
-window.showDailyPayEntries=(ds,ym)=>{
- if(migrateLegacyDailyPay(S))persist();
+/* ---------- 日払い・交通費の追加分（書き忘れ用・日付付き） ---------- */
+const MONEY_EXTRA={
+ dailyPay:{label:"日払い",entriesKey:"dailyPayEntries",autoKey:"dailyAuto",extraKey:"dailyExtra",totalKey:"dailyPay",prefix:"dp"},
+ transport:{label:"交通費",entriesKey:"transportEntries",autoKey:"transportAuto",extraKey:"transportExtra",totalKey:"transport",prefix:"tf"}};
+window.showMoneyEntries=(kind,ds,ym)=>{
+ const cfg=MONEY_EXTRA[kind];if(!cfg)return;
+ if(kind==="dailyPay"&&migrateLegacyDailyPay(S))persist();
  const ms=monthSummary(ym);
- const list=(S.dailyPayEntries||[]).filter(t=>(t.entryDate?monthOf(t.entryDate):t.month)===ym);
- let h="<h2>日払い（"+ym.replace("-","年")+"月）</h2>"+
-  '<div class="kv"><span>記録分</span><b>'+yen(ms.dailyAuto)+"</b></div>"+
-  '<div class="kv"><span>追加分</span><b>'+yen(ms.dailyExtra)+"</b></div>"+
-  '<div class="kv"><span>合計</span><b>'+yen(ms.dailyPay)+"</b></div><hr>";
+ const list=(S[cfg.entriesKey]||[]).filter(t=>(t.entryDate?monthOf(t.entryDate):t.month)===ym);
+ let h="<h2>"+cfg.label+"（"+ym.replace("-","年")+"月）</h2>"+
+  '<div class="kv"><span>記録分</span><b>'+yen(ms[cfg.autoKey])+"</b></div>"+
+  '<div class="kv"><span>追加分</span><b>'+yen(ms[cfg.extraKey])+"</b></div>"+
+  '<div class="kv"><span>合計</span><b>'+yen(ms[cfg.totalKey])+"</b></div><hr>";
  if(!list.length)h+='<p class="mut">追加分はありません</p>';
  for(const t of list.slice().sort((a,b)=>(a.entryDate||"")<(b.entryDate||"")?-1:1))
   h+='<div class="listrow"><span>'+esc(t.entryDate||t.month)+(t.legacy?' <span class="mut">旧手動分</span>':"")+"</span><b>"+yen(t.amount)+
-   '</b><span><button class="btn btn-sub btn-sm" onclick="editDailyPayEntry(\''+t.id+"','"+(ds||"")+"','"+ym+'\')">編集</button> '+
-   '<button class="btn btn-danger btn-sm" onclick="delDailyPayEntry(\''+t.id+"','"+(ds||"")+"','"+ym+'\')">削除</button></span></div>';
+   '</b><span><button class="btn btn-sub btn-sm" onclick="editMoneyEntry(\''+kind+"','"+t.id+"','"+(ds||"")+"','"+ym+'\')">編集</button> '+
+   '<button class="btn btn-danger btn-sm" onclick="delMoneyEntry(\''+kind+"','"+t.id+"','"+(ds||"")+"','"+ym+'\')">削除</button></span></div>';
  h+='<div style="height:12px"></div><h3>追加</h3>'+
-  '<div class="row"><div class="field"><label>日付</label><input id="dpDate" type="date" value="'+(ds&&ds.length===10?ds:fmtDate(businessToday()))+'"></div>'+
-  '<div class="field"><label>金額（円）</label><input id="dpAmt" type="number" inputmode="numeric"></div></div>'+
-  '<button class="btn" onclick="addDailyPayEntry(\''+(ds||"")+"','"+ym+'\')">追加する</button>';
+  '<div class="row"><div class="field"><label>日付</label><input id="'+cfg.prefix+'Date" type="date" value="'+(ds&&ds.length===10?ds:fmtDate(businessToday()))+'"></div>'+
+  '<div class="field"><label>金額（円）</label><input id="'+cfg.prefix+'Amt" type="number" inputmode="numeric"></div></div>'+
+  '<button class="btn" onclick="addMoneyEntry(\''+kind+"','"+(ds||"")+"','"+ym+'\')">追加する</button>';
  openSheet(h);
 };
-window.addDailyPayEntry=(ds,ym)=>{
- const d=$("#dpDate").value,a=+$("#dpAmt").value||0;
+window.showDailyPayEntries=(ds,ym)=>showMoneyEntries("dailyPay",ds,ym);
+window.addMoneyEntry=(kind,ds,ym)=>{
+ const cfg=MONEY_EXTRA[kind];if(!cfg)return;
+ const d=document.getElementById(cfg.prefix+"Date").value,a=+document.getElementById(cfg.prefix+"Amt").value||0;
  if(!d||!a){toast("日付と金額を入れてね");return}
- if(!Array.isArray(S.dailyPayEntries))S.dailyPayEntries=[];
- S.dailyPayEntries.push({id:uid(),entryDate:d,month:monthOf(d),amount:a});
- persist();render();showDailyPayEntries(ds||d,ym);
+ if(!Array.isArray(S[cfg.entriesKey]))S[cfg.entriesKey]=[];
+ S[cfg.entriesKey].push({id:uid(),entryDate:d,month:monthOf(d),amount:a});
+ persist();render();showMoneyEntries(kind,ds||d,ym);
 };
-window.editDailyPayEntry=(id,ds,ym)=>{
- const t=(S.dailyPayEntries||[]).find(x=>String(x.id)===String(id));if(!t)return;
- openSheet("<h2>日払いの追加分を編集</h2>"+
-  '<div class="field"><label>日付</label><input id="dpDate" type="date" value="'+(t.entryDate||"")+'"></div>'+
-  '<div class="field"><label>金額（円）</label><input id="dpAmt" type="number" inputmode="numeric" value="'+t.amount+'"></div>'+
-  '<button class="btn" onclick="saveDailyPayEntry(\''+id+"','"+(ds||"")+"','"+ym+'\')">保存</button>');
+window.editMoneyEntry=(kind,id,ds,ym)=>{
+ const cfg=MONEY_EXTRA[kind];if(!cfg)return;
+ const t=(S[cfg.entriesKey]||[]).find(x=>String(x.id)===String(id));if(!t)return;
+ openSheet("<h2>"+cfg.label+"の追加分を編集</h2>"+
+  '<div class="field"><label>日付</label><input id="'+cfg.prefix+'Date" type="date" value="'+(t.entryDate||"")+'"></div>'+
+  '<div class="field"><label>金額（円）</label><input id="'+cfg.prefix+'Amt" type="number" inputmode="numeric" value="'+t.amount+'"></div>'+
+  '<button class="btn" onclick="saveMoneyEntry(\''+kind+"','"+id+"','"+(ds||"")+"','"+ym+'\')">保存</button>');
 };
-window.saveDailyPayEntry=(id,ds,ym)=>{
- const t=(S.dailyPayEntries||[]).find(x=>String(x.id)===String(id));if(!t)return;
- const d=$("#dpDate").value,a=+$("#dpAmt").value||0;
+window.saveMoneyEntry=(kind,id,ds,ym)=>{
+ const cfg=MONEY_EXTRA[kind];if(!cfg)return;
+ const t=(S[cfg.entriesKey]||[]).find(x=>String(x.id)===String(id));if(!t)return;
+ const d=document.getElementById(cfg.prefix+"Date").value,a=+document.getElementById(cfg.prefix+"Amt").value||0;
  if(!d||!a){toast("日付と金額を入れてね");return}
  t.entryDate=d;t.month=monthOf(d);t.amount=a;delete t.legacy;
- persist();render();showDailyPayEntries(ds||t.entryDate,ym);
+ persist();render();showMoneyEntries(kind,ds||t.entryDate,ym);
 };
-window.delDailyPayEntry=(id,ds,ym)=>{
+window.delMoneyEntry=(kind,id,ds,ym)=>{
+ const cfg=MONEY_EXTRA[kind];if(!cfg)return;
  if(!confirm("削除しますか？"))return;
- S.dailyPayEntries=(S.dailyPayEntries||[]).filter(x=>String(x.id)!==String(id));
- persist();render();showDailyPayEntries(ds,ym);
+ S[cfg.entriesKey]=(S[cfg.entriesKey]||[]).filter(x=>String(x.id)!==String(id));
+ persist();render();showMoneyEntries(kind,ds,ym);
 };
 
 /* ---------- sheet ---------- */
@@ -858,7 +879,7 @@ window.saveShift=id=>{
  const data={workDate:date,startTime:$("#shStart").value.trim(),endTime:$("#shEnd").value.trim(),extraItems:{}};
  for(const c of cfg.categories){
   const v=+document.getElementById("sh_"+c.id).value||0;
-  if(["dailyPay","namashibori","drink","orishan","chip"].includes(c.id))data[c.id]=v;
+  if(["dailyPay","transportFee","namashibori","drink","orishan","chip"].includes(c.id))data[c.id]=v;
   else data.extraItems[c.id]=v;
  }
  const a=toMin(data.startTime),b=toMin(data.endTime);
@@ -874,7 +895,7 @@ const ALIASES={"モエネク":"モエネクロゼ","オリシャン":"推しシ�
 function parseImport(text,baseDate){
  const cfg=getConfig(monthOf(baseDate));
  const entries=[];let cur=null;
- const newEntry=(date,fromText)=>{cur={workDate:date||baseDate,startTime:"",endTime:"",dailyPay:0,namashibori:0,drink:0,orishan:0,chip:0,extraItems:{},unknown:[],dateFromText:!!fromText};entries.push(cur);return cur};
+ const newEntry=(date,fromText)=>{cur={workDate:date||baseDate,startTime:"",endTime:"",dailyPay:0,transportFee:0,namashibori:0,drink:0,orishan:0,chip:0,extraItems:{},unknown:[],dateFromText:!!fromText};entries.push(cur);return cur};
  const priceMap={};
  for(const p of S.priceItems)priceMap[p.name]=p;
  for(const a in ALIASES)if(priceMap[ALIASES[a]])priceMap[a]=priceMap[ALIASES[a]];
@@ -945,10 +966,10 @@ function parseImport(text,baseDate){
    for(const cn of catNames){
     if(tok.startsWith(cn.name)){
      let rest=tok.slice(cn.name.length);
-     if(cn.cat.kind==="yen")rest=rest.replace(/円$/,""); /* 日払い5000円 */
+     if(cn.cat.kind==="yen")rest=rest.replace(/円$/,""); /* 日払い5000円・交通費3000円 */
      if(rest===""||/^\d+(\.\d+)?$/.test(rest)){
       const v=rest===""?0:+rest;
-      if(["dailyPay","namashibori","drink","orishan","chip"].includes(cn.cat.id))cur[cn.cat.id]=v;
+      if(["dailyPay","transportFee","namashibori","drink","orishan","chip"].includes(cn.cat.id))cur[cn.cat.id]=v;
       else cur.extraItems[cn.cat.id]=v;
       handled=true;break;
      }
@@ -958,7 +979,7 @@ function parseImport(text,baseDate){
    cur.unknown.push(tok);
   }
  }
- return entries.filter(e=>e.startTime||e.unknown.length||e.drink||e.orishan||e.chip||e.dailyPay);
+ return entries.filter(e=>e.startTime||e.unknown.length||e.drink||e.orishan||e.chip||e.dailyPay||e.transportFee);
 }
 function renderImport(){
  const d=new Date(view.importDate+"T00:00:00");
@@ -972,7 +993,7 @@ function renderImport(){
   '<div class="imp-note">17時までは前日、17時以降は当日の営業日として表示します。</div></div>';
  h+='<button class="btn paste-btn" id="pasteBtn" onclick="pasteImport(this)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4a3 3 0 0 1 6 0"/></svg> コピーした内容を貼り付け</button>';
  h+='<div id="pasteMsg" class="mut">'+esc(view.pasteMsg||"")+"</div>";
- h+='<textarea id="impText" class="paste" placeholder="例)&#10;17:00~25:30&#10;チップ50&#10;d7&#10;マバム1&#10;日払い5000">'+esc(view.importText)+"</textarea>";
+ h+='<textarea id="impText" class="paste" placeholder="例)&#10;17:00~25:30&#10;チップ50&#10;d7&#10;マバム1&#10;日払い5000&#10;交通費3000">'+esc(view.importText)+"</textarea>";
  h+='<button class="btn btn-read" onclick="previewImport()">読み取る</button>';
  if(view.importPreview)h+=importPreviewHtml();
  $("#app").innerHTML=h;
@@ -1032,8 +1053,8 @@ function importPreviewHtml(){
    '<div class="row" style="margin-top:8px"><div class="field"><label>出勤</label><input id="pv'+i+'_start" value="'+esc(e.startTime)+'"></div>'+
    '<div class="field"><label>退社</label><input id="pv'+i+'_end" value="'+esc(e.endTime)+'"></div>'+
    '<div class="field"><label>日付</label><input id="pv'+i+'_date" type="date" value="'+e.workDate+'"></div></div>'+
-   '<div class="item-grid">'+["dailyPay","namashibori","drink","orishan","chip"].map(k=>{
-     const lab={dailyPay:"日払い",namashibori:"生絞り",drink:"ドリンク",orishan:"推しシャン",chip:"チップ"}[k];
+   '<div class="item-grid">'+["dailyPay","transportFee","namashibori","drink","orishan","chip"].map(k=>{
+     const lab={dailyPay:"日払い",transportFee:"交通費",namashibori:"生絞り",drink:"ドリンク",orishan:"推しシャン",chip:"チップ"}[k];
      return '<div class="field"><label>'+lab+'</label><input id="pv'+i+"_"+k+'" type="number" step="0.5" inputmode="decimal" value="'+e[k]+'"></div>';
    }).join("")+"</div>";
   if(e.unknown.length){
@@ -1067,7 +1088,7 @@ window.saveImport=()=>{
  list.forEach((e,i)=>{
   const g=k=>document.getElementById("pv"+i+"_"+k);
   const data={workDate:g("date").value||e.workDate,startTime:g("start").value.trim(),endTime:g("end").value.trim(),
-   dailyPay:+g("dailyPay").value||0,namashibori:+g("namashibori").value||0,drink:+g("drink").value||0,
+   dailyPay:+g("dailyPay").value||0,transportFee:+g("transportFee").value||0,namashibori:+g("namashibori").value||0,drink:+g("drink").value||0,
    orishan:+g("orishan").value||0,chip:+g("chip").value||0,extraItems:e.extraItems||{}};
   const a=toMin(data.startTime),b=toMin(data.endTime);
   data.durationMinutes=(a!=null&&b!=null&&b>a)?b-a:0;
@@ -1268,6 +1289,8 @@ function mergeImportedData(current,imported){
  const cashTips=mergeBy(cur.cashTips,inc.cashTips,t=>t.id||((t.entryDate||"")+"|"+(t.month||"")));
  const dailyPayEntries=mergeBy(cur.dailyPayEntries,inc.dailyPayEntries,
   t=>t.id||((t.entryDate||"")+"|"+(t.month||"")+"|"+(t.amount||0)));
+ const transportEntries=mergeBy(cur.transportEntries,inc.transportEntries,
+  t=>t.id||((t.entryDate||"")+"|"+(t.month||"")+"|"+(t.amount||0)));
  const monthActuals=mergeBy(cur.monthActuals,inc.monthActuals,a=>a.month);
  const monthGoals=mergeBy(cur.monthGoals,inc.monthGoals,g=>g.month);
  const yearGoals=mergeBy(cur.yearGoals,inc.yearGoals,g=>String(g.year));
@@ -1282,6 +1305,7 @@ function mergeImportedData(current,imported){
   shifts:shifts.list.sort(by("workDate")),
   cashTips:cashTips.list.sort(by("entryDate")),
   dailyPayEntries:dailyPayEntries.list.sort(by("entryDate")),
+  transportEntries:transportEntries.list.sort(by("entryDate")),
   monthActuals:monthActuals.list.sort(by("month")),
   monthGoals:monthGoals.list.sort(by("month")),
   yearGoals:yearGoals.list,
