@@ -1376,7 +1376,7 @@ function renderAuth(){
    '<div style="text-align:center;padding:10px 0 4px"><div style="font-size:40px;color:var(--accent)">✓</div>'+
    '<div style="font-size:20px;font-weight:800;margin:6px 0">確認メールを送りました</div>'+
    '<p class="mut" style="word-break:break-all"><b>'+esc(signupSentEmail)+'</b> にメールを送ったよ。</p>'+
-   '<p class="mut">英語のメールが届くよ。件名は「Confirm your signup」だよ。</p>'+'<p class="mut">メールを開いて、中の「Confirm your mail」などのリンク（ボタン）を押してね。押したら登録完了で、そのままアプリに入れるよ。</p>'+
+   '<p class="mut">英語のメールが届くよ。件名は「Confirm your email address」だよ。</p>'+'<p class="mut">メールを開いて、中の「Confirm your mail」などのリンク（ボタン）を押してね。押したら登録完了で、そのままアプリに入れるよ。</p>'+
    '<p class="mut">届かない時は、迷惑メールも見てみてね。</p></div>'+
    '<div id="authErr" class="err" style="text-align:center"></div>'+
    '<button class="btn btn-sub" onclick="resendConfirm(this)">確認メールを再送信する</button>'+
@@ -1405,7 +1405,7 @@ window.resendConfirm=async(btn)=>{
  btn.disabled=false;btn.style.opacity="";btn.textContent=label;
  if(err){
   if(res.error){err.style.color="";err.textContent=authErrorJa(res.error.message||"")}
-  else{err.style.color="var(--accent-dark)";err.textContent="✓ 確認メールをもう一度送ったよ。件名「Confirm your signup」の英語メールを開いて、中のリンクを押してね。"}
+  else{err.style.color="var(--accent-dark)";err.textContent="✓ 確認メールをもう一度送ったよ。件名「Confirm your email address」の英語メールを開いて、中のリンクを押してね。"}
  }
 };
 window.doAuth=async(btn)=>{
