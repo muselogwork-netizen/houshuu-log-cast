@@ -39,6 +39,7 @@ h3{font-size:11.5px;font-weight:700;margin:18px 0 9px}
 .field{margin-bottom:15px;min-width:0}.field label{display:block;font-size:10.5px;font-weight:500;color:var(--mut);margin-bottom:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .field input,.field select,.field textarea{width:100%;min-width:0;max-width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #333a33;border-radius:10px;background:var(--input);font-size:16px;outline:none}
 .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--accent)}
+.pass-wrap{position:relative}.pass-wrap input{padding-right:44px!important}.pass-eye{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:40px;height:36px;border:0;background:none;color:var(--mut);display:flex;align-items:center;justify-content:center;padding:0}.pass-eye svg{width:21px;height:21px;display:block}.pass-eye.on{color:var(--accent)}
 select{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='18' viewBox='0 0 14 18'%3E%3Cpath d='M3 6l4-4 4 4M3 12l4 4 4-4' stroke='%239aa79a' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;padding-right:38px!important}
 .row{display:flex;gap:13px}.row>*{flex:1 1 0;min-width:0}
 input[type=date]{-webkit-appearance:none;appearance:none;min-height:38px}
@@ -1386,12 +1387,15 @@ function renderAuth(){
   '<div class="seg"><button class="'+(authMode==="login"?"on":"")+'" onclick="authMode=\'login\';renderAuth()">ログイン</button>'+
   '<button class="'+(authMode==="signup"?"on":"")+'" onclick="authMode=\'signup\';renderAuth()">新規登録</button></div>'+
   '<div class="field"><label>メールアドレス</label><input id="authEmail" type="email" autocomplete="email"></div>'+
-  '<div class="field"><label>パスワード</label><input id="authPass" type="password" autocomplete="'+(authMode==="signup"?"new-password":"current-password")+'"></div>'+
+  '<div class="field"><label>パスワード</label><div class="pass-wrap"><input id="authPass" type="password" autocomplete="'+(authMode==="signup"?"new-password":"current-password")+'"><button type="button" class="pass-eye" aria-label="パスワードを表示" aria-pressed="false" onclick="togglePass(this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>'+
   '<div id="authErr" class="err"></div>'+
   '<button class="btn" onclick="doAuth(this)">'+(authMode==="login"?"ログイン":"登録する")+"</button>"+
   (resendEmail?'<div style="height:8px"></div><button class="btn btn-sub" onclick="resendConfirm(this)">確認メールを再送信する</button>':"")+
   '<p class="mut">同じアカウントでログインすれば、機種変更してもデータが引き継げます。</p></div></div>';
 }
+const EYE_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg>';
+window.togglePass=(btn)=>{const inp=$("#authPass");if(!inp)return;const show=inp.type==="password";inp.type=show?"text":"password";btn.classList.toggle("on",show);btn.setAttribute("aria-pressed",show?"true":"false");btn.setAttribute("aria-label",show?"パスワードを隠す":"パスワードを表示");btn.innerHTML=show?EYE_OFF_SVG:EYE_SVG;inp.focus();try{const n=inp.value.length;inp.setSelectionRange(n,n)}catch(e){}};
 window.resendConfirm=async(btn)=>{
  const email=signupSentEmail||resendEmail;
  const err=$("#authErr");
