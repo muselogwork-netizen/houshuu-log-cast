@@ -920,7 +920,7 @@ function parseImport(text,baseDate){
    if(!line)continue;
   }
   /* time range (17:00~25:30 / 1700-130 / 1645〜2530 など) */
-  m=line.match(/(\d{1,2}:\d{2}|\d{3,4})\s*[~〜\-–—]\s*(\d{1,2}:\d{2}|\d{3,4})(?!\d)/);
+  m=line.match(/(\d{1,2}:\d{2}|\d{3,4})\s*[~～〜\-–—]\s*(\d{1,2}:\d{2}|\d{3,4})(?!\d)/);
   if(m){
    const parseT=t=>{
     if(t.includes(":")){const[a,b]=t.split(":").map(Number);return(a<=29&&b<60)?a*60+b:null}
