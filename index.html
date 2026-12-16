@@ -672,15 +672,16 @@ window.showBreakdown=()=>{
  if(view.mode==="month"){
   h+="<h3>手当</h3>";
   for(const a of sum.allowances){
+   const metCond=a.ruleType!=="none"&&a.met;
    const cur=a.ruleType==="days"?sum.days:a.ruleType==="hours"?Math.floor(sum.hours*10)/10:null;
    const prog=a.ruleType==="none"?(a.applied?1:0):Math.min(1,(cur||0)/(a.threshold||1));
    h+='<div class="listrow"><div style="flex:1"><b>'+esc(a.name)+"</b> "+yen(a.amount)+
     '<div class="mut">'+(a.ruleType==="none"?"無条件・ONにした月だけ支給":(a.ruleType==="days"?"出勤"+a.threshold+"日":"勤務"+a.threshold+"時間")+
      "（現在 "+cur+(a.ruleType==="days"?"日":"時間")+"）")+
-    (a.applied?" ・支給":"")+"</div>"+
+    (a.applied&&!metCond?" ・支給":"")+"</div>"+
     '<div class="progress"><i style="width:'+Math.round(prog*100)+'%"></i></div></div>'+
-    '<div style="text-align:center"><div class="mut">'+(a.ruleType==="none"?"支給":"特例")+'</div><label class="switch"><input type="checkbox" '+
-     (a.granted?"checked":"")+' onchange="toggleOverride(\''+a.id+"',this.checked)\"><i></i></label></div>"+"</div>";
+    '<div style="text-align:center"><div class="mut">'+(a.ruleType==="none"?"支給":metCond?"条件達成":"特例")+'</div><label class="switch"><input type="checkbox" '+
+     ((a.granted||metCond)?"checked":"")+(metCond?" disabled":"")+' onchange="toggleOverride(\''+a.id+"',this.checked)\"><i></i></label></div>"+"</div>";
   }
   h+='<p class="mut">特例をオンにすると、条件未達成でもその月だけ満額が報酬見込に入ります。無条件手当は、オンにした月だけ支給されます。</p>';
  }
