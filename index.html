@@ -630,12 +630,13 @@ function allowanceCardHtml(sum){
   const remain=Math.max(0,(a.threshold||0)-cur);
   const remainTxt=a.ruleType==="days"?Math.ceil(remain)+"日":Math.ceil(remain)+"時間";
   const condTxt=a.ruleType==="none"?"無条件・ONにした月だけ支給":a.ruleType==="days"?a.threshold+"日で"+yen(a.amount):a.threshold+"時間で"+yen(a.amount);
+  const metCond=a.ruleType!=="none"&&a.met;
   const title=a.ruleType==="none"?(a.applied?esc(a.name)+" 支給 "+yen(a.amountApplied||a.amount):esc(a.name)+" "+yen(a.amount))
+   :metCond?esc(a.name)
    :a.applied?esc(a.name)+" 支給 "+yen(a.amountApplied||a.amount)
-   :a.met?esc(a.name)+" 達成 "+yen(a.amount)
    :esc(a.name)+"まで あと"+remainTxt;
   h+='<div class="allow-row"><div><div class="al">'+title+'</div><div class="as">'+condTxt+'</div></div>'+
-   '<div class="ar"><span>'+(a.ruleType==="none"?"支給":"条件未達成でも支給")+'</span><label class="switch"><input type="checkbox" '+(a.granted?"checked":"")+' onchange="toggleOverride(\''+a.id+'\',this.checked)"><i></i></label></div>'+"</div>";
+   '<div class="ar"><span>'+(a.ruleType==="none"?"支給":metCond?"条件達成":"条件未達成でも支給")+'</span><label class="switch"><input type="checkbox" '+((a.granted||metCond)?"checked":"")+(metCond?" disabled":"")+' onchange="toggleOverride(\''+a.id+'\',this.checked)"><i></i></label></div>'+"</div>";
  }
  h+='</div>';
  return h;
