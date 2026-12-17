@@ -224,7 +224,7 @@ const DEFAULT_PRICES=[["アネホ",2000,"drink"],["コカボム",2000,"drink"],[
 function defaultState(){return{version:1,shifts:[],cashTips:[],dailyPayEntries:[],transportEntries:[],monthActuals:[],monthGoals:[],yearGoals:[],
  priceItems:DEFAULT_PRICES.map(p=>({name:p[0],price:p[1],target:p[2]})),
  allowanceOverrides:[],configVersions:[]}}
-let S=defaultState(), user=null, saveTimer=null;
+let S=defaultState(), user=null, saveTimer=null, recoveryMode=false;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen=n=>"¥"+Math.round(n||0).toLocaleString("ja-JP");
@@ -545,7 +545,7 @@ function renderNav(){
 window.goTab=t=>{view.tab=t;view.settingsPage=null;render()};
 function render(){
  renderNav();
- if(!user){$("#nav").classList.add("hidden");renderAuth();return}
+ if(!user||recoveryMode){$("#nav").classList.add("hidden");renderAuth();return}
  $("#nav").classList.remove("hidden");
  if(view.tab==="home")renderHome();
  else if(view.tab==="records")renderRecords();
@@ -1956,24 +1956,53 @@ window.logout=async()=>{await sb.auth.signOut();user=null;render()};
 let authMode="login";
 let signupSentEmail="";
 let resendEmail="";
+let resetSentEmail="";
 let authNotice="";
+let authNoticeTitle="登録完了しました";
 function authRedirectUrl(){return location.origin+location.pathname}
 function authErrorJa(m){
  const wait=(m||"").match(/after (\d+) seconds/);
- if(wait)return "少し待ってね。あと"+wait[1]+"秒後に、もう一度押せるよ。確認メールが届いていたら、メール内のリンクを開いてね。";
- if(/already registered|already exists|user already/i.test(m))return "このメールアドレスは登録済みだよ。「ログイン」から入ってね。";
- if(/invalid login credentials/i.test(m))return "メールアドレスかパスワードが違うみたい。確認してね。";
+ if(wait)return "少し待ってね。あと"+wait[1]+"秒後に、もう一度押せるよ。メールが届いていたら、メール内のリンクを開いてね。";
+ if(/already registered|already exists|user already/i.test(m))return "このメールアドレスは登録済みだよ。「ログイン」から入ってね。パスワードが分からなければ「パスワードを忘れた」から再設定できるよ。";
+ if(/invalid login credentials/i.test(m))return "メールアドレスかパスワードが違うみたい。確認してね。パスワードが分からなければ、下の「パスワードを忘れた」から再設定できるよ。";
  if(/email not confirmed/i.test(m))return "まだメール確認が終わってないよ。確認メール内のリンクを開いてね。届いてなければ、下のボタンから再送信できるよ。";
  if(/password.*(short|weak|least)|weak password/i.test(m))return "パスワードが短いみたい。もう少し長くしてね。";
  if(/invalid email|unable to validate email|email address.*invalid/i.test(m))return "メールアドレスの形式が違うみたい。確認してね。";
  if(/rate limit|too many/i.test(m))return "短い時間に何度も押したみたい。少し待ってから、もう一度試してね。";
  if(/signups not allowed|signup.*disabled/i.test(m))return "今は新規登録が止まってるみたい。時間をおいて試してね。";
  if(/network|fetch|failed to fetch/i.test(m))return "通信できなかったみたい。電波のいいところで、もう一度試してね。";
- if(/expired|invalid.*token|otp_expired/i.test(m))return "リンクの有効期限が切れたみたい。確認メールを再送信してね。";
+ if(/different from the old|same.*password/i.test(m))return "今のパスワードと同じみたい。違うパスワードにしてね。";
+ if(/auth session missing|session.*missing|not authenticated/i.test(m))return "リンクの有効期限が切れたみたい。「パスワードを忘れた」から、再設定メールを送り直してね。";
+ if(/expired|invalid.*token|otp_expired/i.test(m))return "リンクの有効期限が切れたみたい。もう一度メールを送り直してね。";
  return "うまくいかなかった。もう一度試してみてね。";
 }
 function renderAuth(){
  const head='<div class="auth-wrap"><div class="auth-logo"><div class="bars"><i></i><i></i><i></i></div><h1>報酬ログ</h1></div><div class="card">';
+ if(recoveryMode){
+  $("#app").innerHTML=head+
+   '<div style="text-align:center;padding:6px 0"><div style="font-size:18px;font-weight:800">新しいパスワードを決めてね</div>'+
+   '<p class="mut">変更したら、そのままログインした状態でアプリに入れるよ。</p></div>'+
+   '<div class="field"><label>新しいパスワード</label><div class="pass-wrap"><input id="authPass" type="password" autocomplete="new-password"><button type="button" class="pass-eye" aria-label="パスワードを表示" aria-pressed="false" onclick="togglePass(this)">'+EYE_SVG+'</button></div></div>'+
+   '<div id="authErr" class="err"></div>'+
+   '<button class="btn" onclick="doRecovery(this)">パスワードを変更する</button>'+
+   '</div></div>';
+  return;
+ }
+ if(resetSentEmail){
+  $("#app").innerHTML=head+
+   '<div style="text-align:center;padding:10px 0 4px"><div style="font-size:40px;color:var(--accent)">✓</div>'+
+   '<div style="font-size:20px;font-weight:800;margin:6px 0">パスワード再設定メールを送りました</div>'+
+   '<p class="mut" style="word-break:break-all">登録済みのメールアドレスなら、<b>'+esc(resetSentEmail)+'</b> にメールが届くよ。</p>'+
+   '<p class="mut">英語のメールが届くよ。件名は「Reset your password」だよ。</p>'+
+   '<p class="mut">メールを開いて、中のリンク（ボタン）を押してね。新しいパスワードを決める画面が開くよ。</p>'+
+   '<p class="mut">届かない時は、迷惑メールも見てみてね。</p></div>'+
+   '<div id="authErr" class="err" style="text-align:center"></div>'+
+   '<button class="btn btn-sub" onclick="resendReset(this)">再設定メールを再送信する</button>'+
+   '<div style="height:8px"></div>'+
+   '<button class="btn" onclick="resetSentEmail=\'\';authMode=\'login\';renderAuth()">ログイン画面へ</button>'+
+   '</div></div>';
+  return;
+ }
  if(signupSentEmail){
   $("#app").innerHTML=head+
    '<div style="text-align:center;padding:10px 0 4px"><div style="font-size:40px;color:var(--accent)">✓</div>'+
@@ -1988,14 +2017,28 @@ function renderAuth(){
    '</div></div>';
   return;
  }
+ if(authMode==="reset"){
+  $("#app").innerHTML=head+
+   (authNotice?'<div style="text-align:center;padding:6px 0"><div style="font-size:18px;font-weight:800">'+esc(authNoticeTitle)+'</div><p class="mut">'+esc(authNotice)+'</p></div>':"")+
+   '<div style="text-align:center;padding:6px 0"><div style="font-size:18px;font-weight:800">パスワード再設定</div>'+
+   '<p class="mut">登録したメールアドレスを入力してね。再設定用のリンクを送るよ。</p></div>'+
+   '<div class="field"><label>メールアドレス</label><input id="authEmail" type="email" autocomplete="email"></div>'+
+   '<div id="authErr" class="err"></div>'+
+   '<button class="btn" onclick="doReset(this)">再設定メールを送る</button>'+
+   '<div style="height:8px"></div>'+
+   '<button class="btn btn-sub" onclick="authMode=\'login\';authNotice=\'\';renderAuth()">ログイン画面へ戻る</button>'+
+   '</div></div>';
+  return;
+ }
  $("#app").innerHTML=head+
-  (authNotice?'<div style="text-align:center;padding:6px 0"><div style="font-size:34px;color:var(--accent)">✓</div><div style="font-size:18px;font-weight:800">登録完了しました</div><p class="mut">'+esc(authNotice)+'</p></div>':"")+
+  (authNotice?'<div style="text-align:center;padding:6px 0"><div style="font-size:34px;color:var(--accent)">✓</div><div style="font-size:18px;font-weight:800">'+esc(authNoticeTitle)+'</div><p class="mut">'+esc(authNotice)+'</p></div>':"")+
   '<div class="seg"><button class="'+(authMode==="login"?"on":"")+'" onclick="authMode=\'login\';renderAuth()">ログイン</button>'+
   '<button class="'+(authMode==="signup"?"on":"")+'" onclick="authMode=\'signup\';renderAuth()">新規登録</button></div>'+
   '<div class="field"><label>メールアドレス</label><input id="authEmail" type="email" autocomplete="email"></div>'+
   '<div class="field"><label>パスワード</label><div class="pass-wrap"><input id="authPass" type="password" autocomplete="'+(authMode==="signup"?"new-password":"current-password")+'"><button type="button" class="pass-eye" aria-label="パスワードを表示" aria-pressed="false" onclick="togglePass(this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>'+
   '<div id="authErr" class="err"></div>'+
   '<button class="btn" onclick="doAuth(this)">'+(authMode==="login"?"ログイン":"登録する")+"</button>"+
+  (authMode==="login"?'<div style="height:8px"></div><button class="btn btn-sub" onclick="showReset()">パスワードを忘れた</button>':"")+
   (resendEmail?'<div style="height:8px"></div><button class="btn btn-sub" onclick="resendConfirm(this)">確認メールを再送信する</button>':"")+
   '<p class="mut">同じアカウントでログインすれば、機種変更してもデータが引き継げます。</p></div></div>';
 }
@@ -2013,6 +2056,53 @@ window.resendConfirm=async(btn)=>{
   if(res.error){err.style.color="";err.textContent=authErrorJa(res.error.message||"")}
   else{err.style.color="var(--accent-dark)";err.textContent="✓ 確認メールをもう一度送ったよ。件名「Confirm your email address」の英語メールを開いて、中のリンクを押してね。"}
  }
+};
+window.showReset=()=>{
+ const em=$("#authEmail"),email=em?em.value.trim():"";
+ authMode="reset";authNotice="";renderAuth();
+ const e2=$("#authEmail");if(e2&&email)e2.value=email;
+};
+async function sendResetEmail(email,btn){
+ const err=$("#authErr");
+ const label=btn.textContent;btn.disabled=true;btn.style.opacity=".6";btn.textContent="送信中…";
+ if(err){err.style.color="var(--accent-dark)";err.textContent="再設定メールを送っています…"}
+ let res;
+ try{res=await sb.auth.resetPasswordForEmail(email,{redirectTo:authRedirectUrl()})}
+ catch(e){res={error:{message:String(e&&e.message||e)}}}
+ btn.disabled=false;btn.style.opacity="";btn.textContent=label;
+ if(res.error){if(err){err.style.color="";err.textContent=authErrorJa(res.error.message||"")}return false}
+ return true;
+}
+window.doReset=async(btn)=>{
+ const email=$("#authEmail").value.trim();
+ const err=$("#authErr");err.style.color="";err.textContent="";
+ if(!email){err.textContent="メールアドレスを入力してね。";return}
+ if(await sendResetEmail(email,btn)){resetSentEmail=email;authNotice="";renderAuth()}
+};
+window.resendReset=async(btn)=>{
+ if(!resetSentEmail)return;
+ const err=$("#authErr");
+ if(await sendResetEmail(resetSentEmail,btn)&&err){
+  err.style.color="var(--accent-dark)";
+  err.textContent="✓ 再設定メールをもう一度送ったよ。件名「Reset your password」の英語メールを開いて、中のリンクを押してね。";
+ }
+};
+window.doRecovery=async(btn)=>{
+ const password=$("#authPass").value;
+ const err=$("#authErr");err.style.color="";err.textContent="";
+ if(!password){err.textContent="新しいパスワードを入力してね。";return}
+ const label=btn.textContent;btn.disabled=true;btn.style.opacity=".6";btn.textContent="変更中…";
+ err.style.color="var(--accent-dark)";err.textContent="パスワードを変更しています…";
+ let res;
+ try{res=await sb.auth.updateUser({password})}
+ catch(e){res={error:{message:String(e&&e.message||e)}}}
+ btn.disabled=false;btn.style.opacity="";btn.textContent=label;
+ if(res.error){err.style.color="";err.textContent=authErrorJa(res.error.message||"");return}
+ err.style.color="var(--accent-dark)";err.textContent="✓ 変更できたよ。読み込み中…";
+ recoveryMode=false;authMode="login";authNotice="";
+ if(res.data&&res.data.user)user=res.data.user;
+ await loadData();render();
+ toast("パスワードを変更しました。そのまま使えるよ。",6000);
 };
 window.doAuth=async(btn)=>{
  const email=$("#authEmail").value.trim(),password=$("#authPass").value;
@@ -2044,17 +2134,26 @@ window.doAuth=async(btn)=>{
 };
 (async()=>{
  const hash=new URLSearchParams((location.hash||"").replace(/^#/,""));
- const fromSignup=hash.get("type")==="signup"||hash.has("access_token");
+ const fromRecovery=hash.get("type")==="recovery";
+ const fromSignup=!fromRecovery&&(hash.get("type")==="signup"||hash.has("access_token"));
  const hashError=hash.get("error_description")||hash.get("error");
- if(hashError)authNotice="リンクを開けなかったみたい。確認メールを再送信して、もう一度試してね。";
+ if(hashError){authNoticeTitle="リンクを開けませんでした";authNotice="リンクの有効期限が切れたみたい。もう一度メールを送り直してね。"}
  const{data}=await sb.auth.getSession();
- if(data.session){user=data.session.user;await loadData()}
- if(fromSignup||hashError)history.replaceState(null,"",location.pathname+location.search);
+ if(data.session){user=data.session.user;if(!fromRecovery)await loadData()}
+ if(fromRecovery)recoveryMode=true;
+ if(fromSignup||fromRecovery||hashError)history.replaceState(null,"",location.pathname+location.search);
  render();
- if(fromSignup&&user)toast("登録完了しました。そのまま使えるよ。",6000);
- else if(fromSignup&&!user){authNotice="登録は完了してるよ。下からログインしてね。";renderAuth()}
+ if(fromRecovery&&!user){
+  recoveryMode=false;authMode="reset";
+  authNoticeTitle="リンクを開けませんでした";
+  authNotice="再設定リンクの有効期限が切れたみたい。下から再設定メールを送り直してね。";
+  renderAuth();
+ }
+ else if(fromSignup&&user)toast("登録完了しました。そのまま使えるよ。",6000);
+ else if(fromSignup&&!user){authNoticeTitle="登録完了しました";authNotice="登録は完了してるよ。下からログインしてね。";renderAuth()}
  sb.auth.onAuthStateChange(async(ev,session)=>{
-  if(session&&!user){user=session.user;await loadData();render();if(fromSignup)toast("登録完了しました。そのまま使えるよ。",6000)}
+  if(ev==="PASSWORD_RECOVERY"){recoveryMode=true;if(session)user=session.user;render();return}
+  if(session&&!user&&!recoveryMode){user=session.user;await loadData();render();if(fromSignup)toast("登録完了しました。そのまま使えるよ。",6000)}
  });
 })();
 </script>
