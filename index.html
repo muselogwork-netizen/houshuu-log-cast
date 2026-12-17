@@ -41,11 +41,17 @@ h3{font-size:11.5px;font-weight:700;margin:18px 0 9px}
 .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--accent)}
 .pass-wrap{position:relative}.pass-wrap input{padding-right:44px!important}.pass-eye{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:40px;height:36px;border:0;background:none;color:var(--mut);display:flex;align-items:center;justify-content:center;padding:0}.pass-eye svg{width:21px;height:21px;display:block}.pass-eye.on{color:var(--accent)}
 select{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='18' viewBox='0 0 14 18'%3E%3Cpath d='M3 6l4-4 4 4M3 12l4 4 4-4' stroke='%239aa79a' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;padding-right:38px!important}
-.row{display:flex;gap:13px}.row>*{flex:1 1 0;min-width:0}
+.row{display:flex;flex-wrap:wrap;gap:13px}.row>*{flex:1 1 0;min-width:0}
+/* 編集欄をタップしたら、その欄だけ横幅いっぱいに広げて全文を読めるようにする */
+.row>.field:focus-within{flex:1 1 100%}
+.row>input:focus,.row>select:focus,.row>textarea:focus{flex:1 1 100%}
+.field:focus-within label{white-space:normal;overflow:visible;text-overflow:clip}
 input[type=date]{-webkit-appearance:none;appearance:none;min-height:38px}
 .item-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);gap:13px}
 .item-grid .field{margin-bottom:15px;display:flex;flex-direction:column}
+.item-grid>.field:focus-within{grid-column:1/-1}
 .item-grid .field label{font-size:10.5px;height:14px;line-height:14px;white-space:nowrap;overflow:visible;text-overflow:clip;flex:none}
+.item-grid .field:focus-within label{height:auto;white-space:normal}
 .nav{position:fixed;left:0;right:0;bottom:0;background:#0c0f0c;border-top:1px solid #232823;display:flex;padding:5px 8px calc(5px + env(safe-area-inset-bottom));z-index:20}
 .nav button{flex:1;background:none;border:0;padding:2px 0 1px;font-size:9.5px;font-weight:500;color:#8b948c;display:flex;flex-direction:column;align-items:center;gap:2px}
 .nav button.on{color:var(--accent)}
@@ -161,9 +167,10 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .biz-badge{display:inline-block;background:var(--btn);color:#fff;font-weight:600;font-size:12.5px;border-radius:999px;padding:6px 20px}
 .imp-note{color:var(--mut);font-size:10.5px;text-align:center;margin-top:12px;line-height:1.6}
 .paste-btn{margin-bottom:16px;font-size:13px;min-height:42px}
+.ocr-btn{margin-bottom:16px;font-size:13px;min-height:42px}
 textarea.paste{display:block;width:100%;min-height:200px;resize:vertical;background:#141814;border:1px solid var(--line);border-radius:16px;padding:16px;font-size:16px;line-height:1.65;outline:none;margin-bottom:16px}
-#pasteMsg{margin:0 0 16px}
-#pasteMsg:empty{display:none}
+#pasteMsg,#ocrMsg{margin:0 0 16px}
+#pasteMsg:empty,#ocrMsg:empty{display:none}
 textarea.paste::placeholder{color:#7d887d}
 .sethead{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:17px;position:relative;overflow:hidden}
 .sethead:before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--btn)}
@@ -787,6 +794,41 @@ window.delMoneyEntry=(kind,id,ds,ym)=>{
 /* ---------- sheet ---------- */
 function openSheet(html){$("#sheetRoot").innerHTML='<div class="sheet-bg" onclick="if(event.target===this)closeSheet()"><div class="sheet">'+html+"</div></div>"}
 window.closeSheet=()=>{$("#sheetRoot").innerHTML=""};
+/* 編集欄はフォーカス時に広げ、それでも入りきらない長い文字だけ収まる大きさに調整する */
+function fitInputText(el){
+ if(!el||el.tagName!=="INPUT")return;
+ if(["hidden","checkbox","file","date","password"].includes(el.type))return;
+ el.style.removeProperty("font-size");
+ let size=16;
+ for(let i=0;i<4;i++){
+  const cw=el.clientWidth,sw=el.scrollWidth;
+  if(!cw||sw<=cw+1)break;
+  const next=Math.max(11,Math.floor(size*cw/sw*10)/10);
+  if(next>=size)break;
+  size=next;
+  el.style.setProperty("font-size",size+"px","important");
+  if(size<=11)break;
+ }
+}
+document.addEventListener("focusin",e=>{
+ const el=e.target;
+ if(!el||!el.matches||!el.matches("input,textarea"))return;
+ if(["hidden","checkbox","file","date"].includes(el.type))return;
+ fitInputText(el);
+ if(!el.closest(".row,.item-grid"))return;
+ setTimeout(()=>{
+  if(document.activeElement!==el)return;
+  const vh=window.visualViewport?window.visualViewport.height:window.innerHeight;
+  const r=el.getBoundingClientRect();
+  if(r.top<70||r.bottom>vh-70)el.scrollIntoView({block:"center"});
+ },250);
+});
+document.addEventListener("input",e=>{if(document.activeElement===e.target)fitInputText(e.target)});
+document.addEventListener("focusout",e=>{
+ const el=e.target;
+ if(el&&el.tagName==="INPUT")el.style.removeProperty("font-size");
+});
+
 
 /* ---------- records ---------- */
 function renderRecords(){
@@ -889,9 +931,222 @@ window.saveShift=id=>{
 
 /* ---------- import parser ---------- */
 const ALIASES={"モエネク":"モエネクロゼ","オリシャン":"推しシャン","生搾り":"生絞り","マッスル推しシャン":"推しシャン"};
+/* スクショOCRでよくある誤読を直す（貼り付け文にも適用） */
+function fixOcrMisreads(s){
+ let t=String(s||"")
+  .replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0))
+  .replace(/：/g,":").replace(/(\d);(\d)/g,"$1:$2")
+  .replace(/(\d)[ー一](\d)/g,"$1~$2")
+  .replace(/写真\s*を\s*送信\s*し\s*まし\s*た/g,"写真を送信しました")
+  .replace(/([日月火水木金土])\s+曜日/g,"$1曜日").replace(/([日月火水木金土]曜)\s+日/g,"$1日")
+  /* チップの誤読（F¥v710 → チップ10 など） */
+  .replace(/[Ff]\s*[¥￥\\]?\s*[Vv]\s*7/g,"チップ")
+  .replace(/[¥￥]\s*[Vv]\s*7/g,"チップ")
+  .replace(/チ[ッツ]7(?=\d)/g,"チップ")
+  .replace(/チ[ッツ][プブフ]/g,"チップ")
+  /* 項目名の誤読 */
+  .replace(/マバ\s*が\s*ム/g,"マバム").replace(/マバカム/g,"マバム").replace(/マバ厶/g,"マバム")
+  .replace(/モエシ\s*[口□日]/g,"モエシロ")
+  .replace(/ゴコゴールド/g,"ゴールド")
+  .replace(/推しシヤン/g,"推しシャン").replace(/オリシヤン/g,"オリシャン")
+  .replace(/推しシャンロセ/g,"推しシャンロゼ")
+  .replace(/モエネクロセ/g,"モエネクロゼ").replace(/モエアイスロセ/g,"モエアイスロゼ")
+  .replace(/ドンベリ/g,"ドンペリ").replace(/エンシエル/g,"エンジェル")
+  .replace(/アルマント/g,"アルマンド").replace(/ブーヴ/g,"ヴーヴ")
+  .replace(/カフエパ/g,"カフェパ")
+  .replace(/生絞リ/g,"生絞り").replace(/日払イ/g,"日払い")
+  /* カタカナ語の中の「ー」を「一」と読む誤読（ゴ一ルド等） */
+  .replace(/([ァ-ヶ])一(?=[ァ-ヶ])/g,"$1ー")
+  /* カタカナ語の途中に空いた空白（チッ プ / モエ シロ / マ バ ム等） */
+  .replace(/([ァ-ヶー])\s+(?=[ァ-ヶー])/g,"$1")
+  .replace(/(推し|生絞|生搾|日払)\s+(?=[ァ-ヶーりい])/g,"$1");
+ return t;
+}
+/* OCR結果を「日付 / 時間 / 項目ごとに1行、日の間に空行」の形に整形する。
+   名前・ステータスバー・写真送信などの無関係行は落とす。
+   LINE一覧の右側ラベルは送信日なので、営業日はその前日として日付行にする。 */
+function cleanOcrText(text,baseDate){
+ baseDate=baseDate||fmtDate(businessToday());
+ const labelSrc="(今日|昨日|[日月火水木金土]曜日?|\\d{1,2}:\\d{2}|(?:\\d{4}\\/)?\\d{1,2}\\/\\d{1,2}|\\d{1,2}月\\d{1,2}日)";
+ const labelRe=new RegExp("^"+labelSrc+"$");
+ const timeRangeRe=/(\d{1,2}:\d{2}|\d{3,4})\s*[~～〜\-–—−]\s*(\d{1,2}:\d{2}|\d{3,4})(?!\d)/;
+ const knownNames=[];
+ for(const p of S.priceItems||[])knownNames.push(p.name);
+ for(const a in ALIASES)knownNames.push(a);
+ try{for(const c of getConfig(monthOf(baseDate)).categories){knownNames.push(c.label);if(c.alias)knownNames.push(c.alias)}}catch(e){/* 設定が読めなくても続行 */}
+ knownNames.push("生搾り","オリシャン");
+ const itemNames=[...new Set(knownNames.filter(n=>n&&n!=="d"&&n!=="D"))].sort((a,b)=>b.length-a.length);
+ const isPhoto=line=>line.replace(/\s+/g,"").includes("写真を送信しました");
+ const isReport=line=>timeRangeRe.test(line)||itemNames.some(n=>line.includes(n))||/[dD]\d/.test(line.replace(/\s+/g,""));
+ const headerOf=line=>{
+  const m=line.match(new RegExp("^(.+?)\\s+"+labelSrc+"$"));
+  if(m&&!isReport(m[1]))return{name:m[1].trim(),label:m[2]};
+  if(labelRe.test(line))return{name:"",label:line};
+  return null;
+ };
+ /* ---------- 日付変換（parseImportと同じ考え方） ---------- */
+ const dateObj=ds=>new Date(ds+"T00:00:00Z");
+ const fmtObj=d=>d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate());
+ const addDays=(ds,n)=>{const d=dateObj(ds);d.setUTCDate(d.getUTCDate()+n);return fmtObj(d)};
+ const validYMD=(y,mo,da)=>{
+  if(mo<1||mo>12||da<1||da>31)return false;
+  const d=new Date(Date.UTC(y,mo-1,da));
+  return d.getUTCFullYear()===y&&d.getUTCMonth()===mo-1&&d.getUTCDate()===da;
+ };
+ const ymd=(y,mo,da)=>validYMD(y,mo,da)?y+"-"+pad(mo)+"-"+pad(da):null;
+ const WD_INDEX={"日":0,"月":1,"火":2,"水":3,"木":4,"金":5,"土":6};
+ const resolveSentMonthDay=(mo,da)=>{
+  const y=+baseDate.slice(0,4);let ds=ymd(y,mo,da);
+  if(ds&&ds>baseDate)ds=ymd(y-1,mo,da)||ds;
+  return ds;
+ };
+ let prevPlainDate=null;
+ const resolvePlainMonthDay=(mo,da)=>{
+  let y=+baseDate.slice(0,4),ds=ymd(y,mo,da);
+  if(!ds)return null;
+  if(prevPlainDate){
+   while(ds<prevPlainDate&&(dateObj(prevPlainDate)-dateObj(ds))/86400000>182){y++;const n=ymd(y,mo,da);if(!n)break;ds=n}
+   while(ds>prevPlainDate&&(dateObj(ds)-dateObj(prevPlainDate))/86400000>182){y--;const n=ymd(y,mo,da);if(!n)break;ds=n}
+  }else{
+   const diff=(dateObj(ds)-dateObj(baseDate))/86400000;
+   if(diff>182)ds=ymd(y-1,mo,da)||ds;
+   else if(diff<-182)ds=ymd(y+1,mo,da)||ds;
+  }
+  prevPlainDate=ds;return ds;
+ };
+ const labelToBusiness=label=>{
+  if(label==="今日")return addDays(baseDate,-1);
+  if(label==="昨日")return addDays(baseDate,-2);
+  let m=label.match(/^([日月火水木金土])曜日?$/);
+  if(m){
+   const diff=(dateObj(baseDate).getUTCDay()-WD_INDEX[m[1]]+7)%7;
+   return addDays(baseDate,-diff-1);
+  }
+  if(/^\d{1,2}:\d{2}$/.test(label))return addDays(baseDate,-1);
+  m=label.match(/^(?:(\d{4})\/)?(\d{1,2})\/(\d{1,2})$/);
+  if(m){
+   const sent=m[1]?ymd(+m[1],+m[2],+m[3]):resolveSentMonthDay(+m[2],+m[3]);
+   return sent?addDays(sent,-1):null;
+  }
+  m=label.match(/^(\d{1,2})月(\d{1,2})日$/);
+  if(m){const sent=resolveSentMonthDay(+m[1],+m[2]);return sent?addDays(sent,-1):null}
+  return null;
+ };
+ /* ---------- 項目ごとに分ける ---------- */
+ const knownAt=(s,i)=>{
+  for(const name of itemNames)if(s.startsWith(name,i))return name;
+  if((s[i]==="d"||s[i]==="D")&&/\d/.test(s[i+1]||""))return s[i];
+  return null;
+ };
+ const tokenizeItems=str=>{
+  const s=fixOcrMisreads(String(str||"").replace(/\s+/g,""));
+  const tokens=[];let i=0;
+  while(i<s.length){
+   if(/[\/、,・:;|]/.test(s[i])){i++;continue}
+   const name=knownAt(s,i);
+   if(name){
+    const rest=s.slice(i+name.length);
+    const m=rest.match(/^(\d+(?:\.\d+)?)(本|円)?/);
+    if(name==="d"||name==="D")tokens.push("d"+(m?m[1]:""));
+    else tokens.push(name+(m?m[0]:""));
+    i+=name.length+(m?m[0].length:0);continue;
+   }
+   let j=i+1;
+   while(j<s.length&&!/[\/、,・:;|]/.test(s[j])&&!knownAt(s,j))j++;
+   const tok=s.slice(i,j).replace(/^[.…]+|[.…]+$/g,"");
+   if(tok&&!/^[\d.]+$/.test(tok))tokens.push(tok);
+   else if(tok&&tokens.length)tokens[tokens.length-1]+=tok;
+   i=j;
+  }
+  return tokens;
+ };
+ let lines=String(text||"").split(/\r?\n/)
+  .map(l=>fixOcrMisreads(l).replace(/[　\s]+/g," ").trim()).filter(Boolean);
+ if(!lines.length)return "";
+ /* 先頭の時刻だけの行で、次が報告でなければステータスバーの時計として落とす */
+ if(lines.length>1&&/^\d{1,2}:\d{2}$/.test(lines[0])&&!isReport(lines[1]))lines=lines.slice(1);
+ const headers=lines.map(headerOf);
+ const named=headers.filter(h=>h&&h.name);
+ const alone=headers.filter(h=>h&&!h.name);
+ const shortCounts={};
+ for(const line of lines)
+  if(line.length<=20&&!/\d/.test(line)&&!isPhoto(line)&&!isReport(line))
+   shortCounts[line]=(shortCounts[line]||0)+1;
+ const repeated=Object.keys(shortCounts).filter(n=>shortCounts[n]>=2);
+ const hasWeekdayOrTime=alone.some(h=>/^(今日|昨日|[日月火水木金土]曜日?|\d{1,2}:\d{2})$/.test(h.label));
+ const listMode=lines.some(isPhoto)||named.length>0||repeated.length>0||(alone.length>=2&&hasWeekdayOrTime);
+ const nameSet=new Set([...named.map(h=>h.name),...repeated]);
+ const entries=[];let cur=null,pendingDate=null;
+ const startEntry=date=>{
+  cur={date:date||baseDate,time:"",itemsText:""};entries.push(cur);return cur;
+ };
+ const ensureEntry=()=>{
+  if(pendingDate){
+   if(!cur||cur.time||cur.itemsText)startEntry(pendingDate);
+   else cur.date=pendingDate;
+   pendingDate=null;
+  }
+  if(!cur)startEntry(baseDate);
+  return cur;
+ };
+ for(let line of lines){
+  if(isPhoto(line)){pendingDate=null;continue}
+  const h=headerOf(line);
+  if(listMode&&h){pendingDate=labelToBusiness(h.label);continue} /* 名前は落とす */
+  if(nameSet.has(line))continue;
+  if(!listMode){
+   /* 日付見出し（営業日そのもの）。同じ行に報告が続く場合もある */
+   let m=line.match(/^(\d{4})[\/\-年](\d{1,2})[\/\-月](\d{1,2})日?(?:\s*\([日月火水木金土](?:曜日)?\)|\s*[日月火水木金土]曜日?)?(?=\s|$)/);
+   let ds=m?ymd(+m[1],+m[2],+m[3]):null;
+   if(!m&&(m=line.match(/^(\d{1,2})[\/月](\d{1,2})日?(?:\s*\([日月火水木金土](?:曜日)?\)|\s*[日月火水木金土]曜日?)?(?=\s|$)/)))
+    ds=resolvePlainMonthDay(+m[1],+m[2]);
+   if(ds){
+    pendingDate=ds;prevPlainDate=ds;
+    line=line.slice(m[0].length).trim();
+    if(!line)continue;
+   }else if(/^[日月火水木金土]曜日?$/.test(line)){
+    const diff=(dateObj(baseDate).getUTCDay()-WD_INDEX[line[0]]+7)%7;
+    pendingDate=addDays(baseDate,-diff);continue;
+   }else if(line==="今日"||line==="昨日"){
+    pendingDate=labelToBusiness(line);continue;
+   }else if(/^\d{1,2}:\d{2}$/.test(line)){
+    continue; /* 時刻だけの行はステータスバー等として落とす */
+   }
+  }
+  if(isReport(line)){
+   const tm=line.match(timeRangeRe);
+   if(tm){
+    const before=line.slice(0,tm.index).trim();
+    const after=line.slice(tm.index+tm[0].length).trim();
+    if(pendingDate||!cur||cur.time)startEntry(pendingDate||(cur?cur.date:baseDate));
+    pendingDate=null;
+    cur.time=tm[0].replace(/\s+/g,"");
+    /* 時間より前にある項目（名前でなければ）と後ろの項目を1行ずつ */
+    if(before&&isReport(before)&&!nameSet.has(before))cur.itemsText+=" "+before;
+    if(after)cur.itemsText+=" "+after;
+   }else{
+    ensureEntry();
+    cur.itemsText+=" "+line;
+   }
+   continue;
+  }
+  /* 見切れた続き（ドン…等）は直前の日の項目として残す。それ以外（名前・タイトル・ステータスバー）は落とす */
+  if(cur&&(cur.time||cur.itemsText)&&line.length<=20&&/[\d…]/.test(line))
+   cur.itemsText+=" "+line;
+ }
+ /* 折り返しで分かれた項目名（モエシ / 口1等）は、つないでから項目に分ける */
+ const blocks=entries
+  .map(e=>({...e,items:tokenizeItems(e.itemsText)}))
+  .filter(e=>e.time||e.items.length)
+  .map(e=>{
+   const md=(+e.date.slice(5,7))+"/"+(+e.date.slice(8,10));
+   return [md,...(e.time?[e.time]:[]),...e.items].join("\n");
+  });
+ return blocks.join("\n\n");
+}
 function parseImport(text,baseDate){
  const cfg=getConfig(monthOf(baseDate));
- const entries=[];let cur=null;
+ const entries=[];let cur=null,pendingDate=null,prevPlainDate=null;
  const newEntry=(date,fromText)=>{cur={workDate:date||baseDate,startTime:"",endTime:"",dailyPay:0,transportFee:0,namashibori:0,drink:0,orishan:0,chip:0,extraItems:{},unknown:[],dateFromText:!!fromText};entries.push(cur);return cur};
  const priceMap={};
  for(const p of S.priceItems)priceMap[p.name]=p;
@@ -904,23 +1159,226 @@ function parseImport(text,baseDate){
  if(catOf(cfg,"drink"))catNames.push({name:"D",cat:catOf(cfg,"drink")});
  catNames.sort((a,b)=>b.name.length-a.name.length);
  const priceNames=Object.keys(priceMap).sort((a,b)=>b.length-a.length);
- const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
- for(const rawLine of lines){
-  let line=rawLine.replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0))
-   .replace(/(\d),(\d)/g,"$1$2").replace(/[　\s]+/g," ").replace(/：/g,":");
-  /* date */
-  let m=line.match(/(\d{4})[\/\-年](\d{1,2})[\/\-月](\d{1,2})日?/);
-  let dateStr=null;
-  if(m)dateStr=m[1]+"-"+pad(+m[2])+"-"+pad(+m[3]);
-  else if((m=line.match(/^(\d{1,2})[\/月](\d{1,2})日?/)))dateStr=baseDate.slice(0,4)+"-"+pad(+m[1])+"-"+pad(+m[2]);
+ const normalize=raw=>fixOcrMisreads(String(raw))
+  .replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0))
+  .replace(/(\d),(\d)/g,"$1$2").replace(/[　\s]+/g," ").replace(/：/g,":")
+  .replace(/\s*:\s*/g,":").replace(/／/g,"/").replace(/（/g,"(").replace(/）/g,")")
+  .replace(/([日月火水木金土])\s+曜日/g,"$1曜日").replace(/([日月火水木金土]曜)\s+日/g,"$1日").trim();
+ const timeRangeRe=/(\d{1,2}:\d{2}|\d{3,4})\s*[~～〜\-–—−]\s*(\d{1,2}:\d{2}|\d{3,4})(?!\d)/;
+ const knownAt=(s,i)=>{
+  for(const name of priceNames)if(s.startsWith(name,i))return true;
+  for(const cn of catNames){
+   const part=s.slice(i,i+cn.name.length);
+   if(part!==cn.name&&part.toLowerCase()!==cn.name.toLowerCase())continue;
+   if(cn.name.length===1&&!/\d/.test(s[i+1]||""))continue; /* d/Dは数字が続く時だけドリンク */
+   return true;
+  }
+  return false;
+ };
+ const isReportLine=line=>{
+  if(timeRangeRe.test(line))return true;
+  const compact=line.replace(/\s+/g,"");
+  for(let i=0;i<compact.length;i++)if(knownAt(compact,i))return true;
+  return false;
+ };
+ /* ---------- date helpers ---------- */
+ const dateObj=ds=>new Date(ds+"T00:00:00Z");
+ const fmtObj=d=>d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate());
+ const addDays=(ds,n)=>{const d=dateObj(ds);d.setUTCDate(d.getUTCDate()+n);return fmtObj(d)};
+ const validYMD=(y,mo,da)=>{
+  if(mo<1||mo>12||da<1||da>31)return false;
+  const d=new Date(Date.UTC(y,mo-1,da));
+  return d.getUTCFullYear()===y&&d.getUTCMonth()===mo-1&&d.getUTCDate()===da;
+ };
+ const ymd=(y,mo,da)=>validYMD(y,mo,da)?y+"-"+pad(mo)+"-"+pad(da):null;
+ /* 日付見出し（営業日そのもの）。12/31→1/1 の年またぎに対応 */
+ const resolvePlainMonthDay=(mo,da)=>{
+  let y=+baseDate.slice(0,4),ds=ymd(y,mo,da);
+  if(!ds)return null;
+  if(prevPlainDate){
+   /* 昇順（12/31→1/1）と降順（1/2→12/30、OCR整形後）の両方の年またぎに対応 */
+   while(ds<prevPlainDate&&(dateObj(prevPlainDate)-dateObj(ds))/86400000>182){
+    y++;const next=ymd(y,mo,da);if(!next)break;ds=next;
+   }
+   while(ds>prevPlainDate&&(dateObj(ds)-dateObj(prevPlainDate))/86400000>182){
+    y--;const next=ymd(y,mo,da);if(!next)break;ds=next;
+   }
+  }else{
+   const diff=(dateObj(ds)-dateObj(baseDate))/86400000;
+   if(diff>182)ds=ymd(y-1,mo,da)||ds;
+   else if(diff<-182)ds=ymd(y+1,mo,da)||ds;
+  }
+  prevPlainDate=ds;return ds;
+ };
+ /* LINE一覧の右側ラベルは送信日。報告は深夜明けに送られるので営業日はその前日 */
+ const resolveSentMonthDay=(mo,da)=>{
+  let y=+baseDate.slice(0,4),ds=ymd(y,mo,da);
+  if(!ds)return null;
+  if(ds>baseDate)ds=ymd(y-1,mo,da)||ds;
+  return ds;
+ };
+ const WD_INDEX={"日":0,"月":1,"火":2,"水":3,"木":4,"金":5,"土":6};
+ const labelToBusiness=label=>{
+  if(label==="今日")return addDays(baseDate,-1);
+  if(label==="昨日")return addDays(baseDate,-2);
+  let m=label.match(/^([日月火水木金土])曜日?$/);
+  if(m){ /* 直近のその曜日（送信日）の前日が営業日 */
+   const diff=(dateObj(baseDate).getUTCDay()-WD_INDEX[m[1]]+7)%7;
+   return addDays(baseDate,-diff-1);
+  }
+  if(/^\d{1,2}:\d{2}$/.test(label))return addDays(baseDate,-1); /* 今日未明に送信 */
+  m=label.match(/^(?:(\d{4})\/)?(\d{1,2})\/(\d{1,2})$/);
+  if(m){
+   const sent=m[1]?ymd(+m[1],+m[2],+m[3]):resolveSentMonthDay(+m[2],+m[3]);
+   return sent?addDays(sent,-1):null;
+  }
+  m=label.match(/^(\d{1,2})月(\d{1,2})日$/);
+  if(m){const sent=resolveSentMonthDay(+m[1],+m[2]);return sent?addDays(sent,-1):null}
+  return null;
+ };
+ const LABEL_SRC="(今日|昨日|[日月火水木金土]曜日?|\\d{1,2}:\\d{2}|(?:\\d{4}\\/)?\\d{1,2}\\/\\d{1,2}|\\d{1,2}月\\d{1,2}日)";
+ const headerInfo=line=>{
+  let m=line.match(new RegExp("^(.+?)\\s+"+LABEL_SRC+"$"));
+  if(m&&!timeRangeRe.test(m[1])&&!isReportLine(m[1])){
+   const business=labelToBusiness(m[2]);
+   if(business)return{name:m[1].trim(),label:m[2],business};
+  }
+  m=line.match(new RegExp("^"+LABEL_SRC+"$"));
+  if(m){
+   const business=labelToBusiness(m[1]);
+   if(business)return{name:"",label:m[1],business,alone:true};
+  }
+  return null;
+ };
+ let lines=String(text||"").split(/\r?\n/).map(normalize).filter(Boolean);
+ const isPhoto=line=>line.replace(/\s+/g,"").includes("写真を送信しました");
+ /* LINEトーク一覧形式かどうかを判定（名前+右側ラベル / 写真送信 / 繰り返す名前） */
+ const namedHeaders=lines.map(headerInfo).filter(h=>h&&h.name);
+ const shortCounts={};
+ for(const line of lines)
+  if(line.length<=20&&!/\d/.test(line)&&!isPhoto(line)&&!knownAt(line.replace(/\s+/g,""),0))
+   shortCounts[line]=(shortCounts[line]||0)+1;
+ const repeatedNames=Object.keys(shortCounts).filter(n=>shortCounts[n]>=2);
+ const aloneLabels=lines.map(headerInfo).filter(h=>h&&h.alone);
+ const hasAloneWeekdayOrTime=aloneLabels.some(h=>!/^\d{1,2}\//.test(h.label));
+ /* 名前を落としたOCR整形前テキスト（ラベルだけが複数）も一覧形式として扱う。
+    日付だけの複数日貼り付け（12/13→12/14）は営業日見出しなので含めない */
+ const lineMode=lines.some(isPhoto)||namedHeaders.length>0||(hasAloneWeekdayOrTime&&repeatedNames.length>0)||(aloneLabels.length>=2&&hasAloneWeekdayOrTime);
+ const nameSet=new Set([...namedHeaders.map(h=>h.name),...repeatedNames]);
+ if(lineMode){
+  /* 一覧の報告が折り返している場合（モエシ / ロ1 …）は続きの行をつなぐ */
+  const merged=[];
+  for(const line of lines){
+   const prev=merged[merged.length-1];
+   const info=headerInfo(line);
+   const isHeader=!!info,isName=nameSet.has(line);
+   if(prev&&!isHeader&&!isName&&!isPhoto(line)&&isReportLine(prev)&&
+      !(timeRangeRe.test(prev)&&timeRangeRe.test(line)))
+    merged[merged.length-1]=prev+" "+line;
+   else merged.push(line);
+  }
+  lines=merged;
+ }
+ const entryHasContent=e=>!!e&&(e.startTime||e.unknown.length||e.drink||e.orishan||e.chip||e.dailyPay||e.transportFee||e.namashibori||Object.keys(e.extraItems||{}).length);
+ const ensureEntryForDate=dateStr=>{
+  if(!cur||entryHasContent(cur)||cur.workDate!==dateStr)newEntry(dateStr,true);
+  else{cur.workDate=dateStr;cur.dateFromText=true}
+  return cur;
+ };
+ const scanItems=(s,entry)=>{
+  s=fixOcrMisreads(s.replace(/\s+/g,""));
+  let i=0;
+  const readNumber=pos=>{
+   const m=s.slice(pos).match(/^(\d+(?:\.\d+)?)(本|円)?/);
+   if(m)return{value:+m[1],end:pos+m[0].length};
+   if(s[pos]==="本"||s[pos]==="円")return{value:null,end:pos+1};
+   return{value:null,end:pos};
+  };
+  while(i<s.length){
+   if(/[\/、,・:;|…]/.test(s[i])||s[i]==="."){i++;continue}
+   let matched=false;
+   for(const name of priceNames){
+    if(s.startsWith(name,i)){
+     const num=readNumber(i+name.length);
+     const count=num.value==null?1:num.value,p=priceMap[name];
+     const targetCat=catOf(cfg,p.target);
+     const unit=targetCat?targetCat.unitPrice:1000;
+     const add=p.price/unit*count;
+     if(["drink","orishan","namashibori","chip"].includes(p.target))entry[p.target]+=add;
+     else entry.extraItems[p.target]=(entry.extraItems[p.target]||0)+add;
+     i=num.end;matched=true;break;
+    }
+   }
+   if(matched)continue;
+   for(const cn of catNames){
+    const part=s.slice(i,i+cn.name.length);
+    if(part===cn.name||part.toLowerCase()===cn.name.toLowerCase()){
+     const num=readNumber(i+cn.name.length);
+     const v=num.value==null?0:num.value;
+     if(["dailyPay","transportFee","namashibori","drink","orishan","chip"].includes(cn.cat.id))entry[cn.cat.id]=v;
+     else entry.extraItems[cn.cat.id]=v;
+     i=num.end;matched=true;break;
+    }
+   }
+   if(matched)continue;
+   let j=i+1;
+   while(j<s.length&&!/[\/、,・:;|…]/.test(s[j])&&!knownAt(s,j))j++;
+   const tok=s.slice(i,j).replace(/^[.…]+|[.…]+$/g,"");
+   if(tok)entry.unknown.push(tok);
+   i=j;
+  }
+ };
+ for(let li=0;li<lines.length;li++){
+  let line=lines[li];
+  if(isPhoto(line)){pendingDate=null;continue}
+  const info=headerInfo(line);
+  const isLineHeader=info&&(lineMode||info.name);
+  if(isLineHeader){
+   /* 先頭の時刻だけの行は、次が報告でなければステータスバーの時計として無視 */
+   if(!(li===0&&info.alone&&/^\d{1,2}:\d{2}$/.test(info.label)&&lines[1]&&!isReportLine(lines[1]))){
+    if(cur&&!cur.dateFromText&&entryHasContent(cur)&&!pendingDate){
+     /* 報告の後にラベルが来る並び（OCRの列順）なら直前の報告の日付にする */
+     cur.workDate=info.business;cur.dateFromText=true;
+    }else pendingDate=info.business;
+   }
+   continue;
+  }
+  if(lineMode&&nameSet.has(line))continue;
+  if(!lineMode&&info&&info.alone&&/^\d{1,2}:\d{2}$/.test(info.label))continue; /* 時刻だけの行は落とす */
+  if(!lineMode&&info&&info.alone&&(info.label==="今日"||info.label==="昨日")){pendingDate=info.business;continue}
+  /* 曜日だけの見出し（通常テキスト）は直近のその曜日を営業日とする */
+  if(!lineMode&&/^[日月火水木金土]曜日?$/.test(line)){
+   const diff=(dateObj(baseDate).getUTCDay()-WD_INDEX[line[0]]+7)%7;
+   pendingDate=addDays(baseDate,-diff);continue;
+  }
+  /* 日付見出し（12/13 / 12/13(土) / 2026/12/13 など）。営業日そのもの */
+  let dateStr=null,dateMatch=null;
+  let m=line.match(/^(\d{4})[\/\-年](\d{1,2})[\/\-月](\d{1,2})日?(?:\s*\([日月火水木金土](?:曜日)?\)|\s*[日月火水木金土]曜日?)?(?=\s|$)/);
+  if(m){dateStr=ymd(+m[1],+m[2],+m[3]);dateMatch=m}
+  else if((m=line.match(/^(\d{1,2})[\/月](\d{1,2})日?(?:\s*\([日月火水木金土](?:曜日)?\)|\s*[日月火水木金土]曜日?)?(?=\s|$)/))){
+   dateStr=resolvePlainMonthDay(+m[1],+m[2]);dateMatch=m;
+  }
   if(dateStr){
-   if(!cur||cur.startTime||cur.workDate!==dateStr)newEntry(dateStr,true);
-   else{cur.workDate=dateStr;cur.dateFromText=true}
-   line=line.replace(m[0],"").trim();
+   pendingDate=dateStr;
+   line=line.slice(dateMatch[0].length).trim();
    if(!line)continue;
   }
+  /* LINE一覧で報告の末尾にラベルが付いた並び */
+  let trailingBusiness=null;
+  if(lineMode&&timeRangeRe.test(line)){
+   const tm=line.match(new RegExp("\\s+"+LABEL_SRC+"$"));
+   if(tm){trailingBusiness=labelToBusiness(tm[1]);line=line.slice(0,tm.index).trim()}
+  }
+  const hasTime=timeRangeRe.test(line);
+  const content=isReportLine(line);
+  if(lineMode&&pendingDate&&!content&&!/\d/.test(line))continue; /* 名前行など */
+  if(lineMode&&!pendingDate&&!cur&&!content)continue; /* ステータスバー・タイトルなど */
+  if(!cur&&!pendingDate&&!content&&!/[ぁ-んァ-ヶ一-龠]/.test(line))continue; /* 日本語のないゴミ行 */
+  if(pendingDate&&(content||hasTime||/\d/.test(line))){
+   ensureEntryForDate(pendingDate);pendingDate=null;
+  }
   /* time range (17:00~25:30 / 1700-130 / 1645〜2530 など) */
-  m=line.match(/(\d{1,2}:\d{2}|\d{3,4})\s*[~～〜\-–—]\s*(\d{1,2}:\d{2}|\d{3,4})(?!\d)/);
+  m=line.match(timeRangeRe);
   if(m){
    const parseT=t=>{
     if(t.includes(":")){const[a,b]=t.split(":").map(Number);return(a<=29&&b<60)?a*60+b:null}
@@ -930,53 +1388,20 @@ function parseImport(text,baseDate){
    const st=parseT(m[1]);let en=parseT(m[2]);
    if(st!=null&&en!=null){
     if(en<=st)en+=24*60; /* 1700-130 → 17:00〜25:30 */
-    if(!cur||cur.startTime)newEntry(cur?cur.workDate:baseDate);
+    if(!cur||cur.startTime)newEntry(cur?cur.workDate:baseDate,cur&&!lineMode?cur.dateFromText:false);
     cur.startTime=pad(Math.floor(st/60))+":"+pad(st%60);
     cur.endTime=pad(Math.floor(en/60))+":"+pad(en%60);
-    line=line.replace(m[0],"").trim();
-    if(!line)continue;
+    /* LINE一覧では時間より前は名前なので捨てる */
+    line=(lineMode?"":line.slice(0,m.index))+line.slice(m.index+m[0].length);
+    line=line.trim();
    }
   }
   if(!cur)newEntry(baseDate);
-  /* tokenise by separators */
-  const tokens=line.split(/[\/、,・]+/).map(t=>t.trim()).filter(Boolean);
-  for(let tok of tokens){
-   tok=tok.replace(/\s+/g,"");
-   if(!tok)continue;
-   let handled=false;
-   /* price items first (longest) */
-   for(const name of priceNames){
-    if(tok.startsWith(name)){
-     const rest=tok.slice(name.length).replace(/本$/,"");
-     if(rest===""||/^\d+(\.\d+)?$/.test(rest)){
-      const count=rest===""?1:+rest,p=priceMap[name];
-      const targetCat=catOf(cfg,p.target);
-      const unit=targetCat?targetCat.unitPrice:1000;
-      const add=p.price/unit*count;
-      if(["drink","orishan","namashibori","chip"].includes(p.target))cur[p.target]+=add;
-      else cur.extraItems[p.target]=(cur.extraItems[p.target]||0)+add;
-      handled=true;break;
-     }
-    }
-   }
-   if(handled)continue;
-   for(const cn of catNames){
-    if(tok.startsWith(cn.name)){
-     let rest=tok.slice(cn.name.length);
-     if(cn.cat.kind==="yen")rest=rest.replace(/円$/,""); /* 日払い5000円・交通費3000円 */
-     if(rest===""||/^\d+(\.\d+)?$/.test(rest)){
-      const v=rest===""?0:+rest;
-      if(["dailyPay","transportFee","namashibori","drink","orishan","chip"].includes(cn.cat.id))cur[cn.cat.id]=v;
-      else cur.extraItems[cn.cat.id]=v;
-      handled=true;break;
-     }
-    }
-   }
-   if(handled)continue;
-   cur.unknown.push(tok);
-  }
+  if(trailingBusiness){cur.workDate=trailingBusiness;cur.dateFromText=true}
+  if(!line)continue;
+  scanItems(line,cur);
  }
- return entries.filter(e=>e.startTime||e.unknown.length||e.drink||e.orishan||e.chip||e.dailyPay||e.transportFee);
+ return entries.filter(e=>e.startTime||e.unknown.length||e.drink||e.orishan||e.chip||e.dailyPay||e.transportFee||e.namashibori);
 }
 function renderImport(){
  const d=new Date(view.importDate+"T00:00:00");
@@ -990,6 +1415,9 @@ function renderImport(){
   '<div class="imp-note">17時までは前日、17時以降は当日の営業日として表示します。</div></div>';
  h+='<button class="btn paste-btn" id="pasteBtn" onclick="pasteImport(this)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4a3 3 0 0 1 6 0"/></svg> コピーした内容を貼り付け</button>';
  h+='<div id="pasteMsg" class="mut">'+esc(view.pasteMsg||"")+"</div>";
+ h+='<button class="btn btn-sub ocr-btn" id="ocrBtn" onclick="document.getElementById(\'ocrFile\').click()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg> スクショを読み取る</button>';
+ h+='<input id="ocrFile" type="file" accept="image/*" class="hidden" onchange="ocrImport(this)">';
+ h+='<div id="ocrMsg" class="mut">'+esc(view.ocrMsg||"")+"</div>";
  h+='<textarea id="impText" class="paste" placeholder="例)&#10;17:00~25:30&#10;チップ50&#10;d7&#10;マバム1&#10;日払い5000&#10;交通費3000">'+esc(view.importText)+"</textarea>";
  h+='<button class="btn btn-read" onclick="previewImport()">読み取る</button>';
  if(view.importPreview)h+=importPreviewHtml();
@@ -1028,6 +1456,184 @@ window.pasteImport=async(btn)=>{
   const reason=(e&&e.message)?e.message:String(e);
   setMsg("自動で貼り付けできませんでした（"+reason+"）。下のテキスト欄を長押しして「ペースト」を選んでね。");
   if(ta)ta.focus();
+ }
+};
+/* ---------- screenshot OCR (browser-local; image is never uploaded) ---------- */
+let tesseractLoadPromise=null;
+function loadTesseract(){
+ if(window.Tesseract)return Promise.resolve(window.Tesseract);
+ if(tesseractLoadPromise)return tesseractLoadPromise;
+ tesseractLoadPromise=new Promise((resolve,reject)=>{
+  const s=document.createElement("script");
+  s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+  s.onload=()=>window.Tesseract?resolve(window.Tesseract):reject(new Error("OCRの読み込みに失敗しました"));
+  s.onerror=()=>{tesseractLoadPromise=null;reject(new Error("OCRの読み込みに失敗しました（通信環境を確認してね）"))};
+  document.head.appendChild(s);
+ });
+ return tesseractLoadPromise;
+}
+async function loadImageElement(file){
+ if(window.createImageBitmap){
+  try{return await createImageBitmap(file)}catch(e){/* fall through */}
+ }
+ return new Promise((resolve,reject)=>{
+  const url=URL.createObjectURL(file),img=new Image();
+  img.onload=()=>{URL.revokeObjectURL(url);resolve(img)};
+  img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("画像を開けませんでした"))};
+  img.src=url;
+ });
+}
+const isLineGreen=(r,g,b)=>g>140&&g>r+40&&g>b+20;
+function detectGreenBubbles(data,w,h){
+ const rowCount=new Int32Array(h),rowMin=new Int32Array(h).fill(w),rowMax=new Int32Array(h).fill(-1);
+ for(let y=0;y<h;y++){
+  const base=y*w*4;
+  for(let x=0;x<w;x++){
+   const i=base+x*4;
+   if(isLineGreen(data[i],data[i+1],data[i+2])){
+    rowCount[y]++;if(x<rowMin[y])rowMin[y]=x;if(x>rowMax[y])rowMax[y]=x;
+   }
+  }
+ }
+ const threshold=Math.max(30,w*0.04),groups=[];
+ let start=-1,last=-1;
+ for(let y=0;y<h;y++){
+  if(rowCount[y]>threshold){if(start<0)start=y;last=y}
+  else if(start>=0&&y-last>5){groups.push([start,last]);start=-1}
+ }
+ if(start>=0)groups.push([start,last]);
+ const bubbles=[];
+ for(const[y0,y1]of groups){
+  let minX=w,maxX=-1,count=0;
+  for(let y=y0;y<=y1;y++){
+   count+=rowCount[y];
+   if(rowMin[y]<minX)minX=rowMin[y];
+   if(rowMax[y]>maxX)maxX=rowMax[y];
+  }
+  const bw=maxX-minX+1,bh=y1-y0+1;
+  /* 自分の吹き出しは右側にあり、ある程度の幅・高さがあるものだけ */
+  if(bh>=30&&bw>=w*0.15&&maxX>=w*0.7&&count>=bw*bh*0.25)
+   bubbles.push({x:minX,y:y0,w:bw,h:bh});
+ }
+ return bubbles;
+}
+function greenBubbleCanvas(src,data,srcW,srcH,bubbles){
+ const pad=6,gap=48;
+ const crops=bubbles.map(b=>({
+  x:Math.max(0,b.x-pad),y:Math.max(0,b.y-pad),
+  w:Math.min(srcW,b.x+b.w+pad)-Math.max(0,b.x-pad),
+  h:Math.min(srcH,b.y+b.h+pad)-Math.max(0,b.y-pad)
+ }));
+ const scale=Math.min(3,Math.max(2,1100/Math.max(...crops.map(c=>c.w))));
+ const outW=Math.ceil(Math.max(...crops.map(c=>c.w))*scale)+gap*2;
+ const outH=Math.ceil(crops.reduce((a,c)=>a+c.h*scale,0))+gap*(crops.length+1);
+ const out=document.createElement("canvas");out.width=outW;out.height=outH;
+ const ctx=out.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,outW,outH);
+ let destY=gap;
+ for(const c of crops){
+  /* 吹き出し内: 緑→白、黒/青文字→黒。外側の暗い背景は縁から辿って白にする */
+  const dark=new Uint8Array(c.w*c.h);
+  for(let y=0;y<c.h;y++)for(let x=0;x<c.w;x++){
+   const sx=c.x+x,sy=c.y+y,i=(sy*srcW+sx)*4;
+   const r=data[i],g=data[i+1],b=data[i+2];
+   const lum=(r*299+g*587+b*114)/1000;
+   if(!isLineGreen(r,g,b)&&lum<190)dark[y*c.w+x]=1;
+  }
+  const outside=new Uint8Array(c.w*c.h),stack=[];
+  const push=(x,y)=>{const k=y*c.w+x;if(dark[k]&&!outside[k]){outside[k]=1;stack.push(k)}};
+  for(let x=0;x<c.w;x++){push(x,0);push(x,c.h-1)}
+  for(let y=0;y<c.h;y++){push(0,y);push(c.w-1,y)}
+  while(stack.length){
+   const k=stack.pop(),x=k%c.w,y=(k/c.w)|0;
+   if(x>0)push(x-1,y);if(x<c.w-1)push(x+1,y);
+   if(y>0)push(x,y-1);if(y<c.h-1)push(x,y+1);
+  }
+  const tmp=document.createElement("canvas");tmp.width=c.w;tmp.height=c.h;
+  const tctx=tmp.getContext("2d"),img=tctx.createImageData(c.w,c.h);
+  for(let k=0;k<c.w*c.h;k++){
+   const v=(dark[k]&&!outside[k])?0:255;
+   img.data[k*4]=v;img.data[k*4+1]=v;img.data[k*4+2]=v;img.data[k*4+3]=255;
+  }
+  tctx.putImageData(img,0,0);
+  ctx.imageSmoothingEnabled=true;
+  ctx.drawImage(tmp,gap,destY,Math.ceil(c.w*scale),Math.ceil(c.h*scale));
+  destY+=Math.ceil(c.h*scale)+gap;
+ }
+ return out;
+}
+function fullImageCanvas(src,data,w,h){
+ /* 一覧スクショ等: 暗い背景なら反転して白地に黒文字にする */
+ let borderSum=0,borderCount=0;
+ const sample=(x,y)=>{const i=(y*w+x)*4;borderSum+=(data[i]*299+data[i+1]*587+data[i+2]*114)/1000;borderCount++};
+ for(let x=0;x<w;x+=8){sample(x,0);sample(x,h-1)}
+ for(let y=0;y<h;y+=8){sample(0,y);sample(w-1,y)}
+ const darkBg=borderCount&&borderSum/borderCount<128;
+ /* 縦長のスマホスクショは左のアバター列がOCRの邪魔になるので切る（名前・報告・右側の日付は残る） */
+ const cropX=(h/w>=1.8&&w>=600)?Math.floor(w*0.17):0;
+ const cropW=w-cropX;
+ const scale=Math.min(2,Math.max(1,1500/cropW));
+ const out=document.createElement("canvas");
+ out.width=Math.round(cropW*scale);out.height=Math.round(h*scale);
+ const ctx=out.getContext("2d");
+ ctx.imageSmoothingEnabled=true;
+ ctx.drawImage(src,cropX,0,cropW,h,0,0,out.width,out.height);
+ const img=ctx.getImageData(0,0,out.width,out.height),d=img.data;
+ for(let i=0;i<d.length;i+=4){
+  const lum=(d[i]*299+d[i+1]*587+d[i+2]*114)/1000;
+  const v=darkBg?(lum>90?0:255):(lum<180?0:255);
+  d[i]=v;d[i+1]=v;d[i+2]=v;d[i+3]=255;
+ }
+ ctx.putImageData(img,0,0);
+ return out;
+}
+async function prepareOcrCanvas(file){
+ const src=await loadImageElement(file);
+ const w=src.width||src.naturalWidth,h=src.height||src.naturalHeight;
+ if(!w||!h)throw new Error("画像を開けませんでした");
+ const base=document.createElement("canvas");base.width=w;base.height=h;
+ const bctx=base.getContext("2d");bctx.drawImage(src,0,0,w,h);
+ if(src.close)src.close();
+ const data=bctx.getImageData(0,0,w,h).data;
+ const bubbles=detectGreenBubbles(data,w,h);
+ if(bubbles.length)return{canvas:greenBubbleCanvas(base,data,w,h,bubbles),green:true};
+ return{canvas:fullImageCanvas(base,data,w,h),green:false};
+}
+window.ocrImport=async input=>{
+ const file=input&&input.files&&input.files[0];
+ if(input)input.value="";
+ if(!file)return;
+ const btn=$("#ocrBtn"),msg=$("#ocrMsg"),ta=$("#impText");
+ const orig=btn?btn.innerHTML:"";
+ const setMsg=t=>{view.ocrMsg=t;const el=$("#ocrMsg");if(el)el.textContent=t};
+ if(btn){btn.disabled=true;btn.textContent="読み取り中…"}
+ setMsg("スクショを読み取っています…（初回は少し時間がかかります）");
+ try{
+  const[Tesseract,prepared]=await Promise.all([loadTesseract(),prepareOcrCanvas(file)]);
+  let lastPct=-1,worker=null,result;
+  try{
+   worker=await Tesseract.createWorker("jpn+eng",1,{logger:m=>{
+    if(m&&m.status==="recognizing text"&&typeof m.progress==="number"){
+     const pct=Math.round(m.progress*100);
+     if(pct!==lastPct){lastPct=pct;setMsg("スクショを読み取っています… "+pct+"%")}
+    }
+   }});
+   await worker.setParameters({tessedit_pageseg_mode:"6"});
+   result=await worker.recognize(prepared.canvas);
+  }finally{
+   if(worker)try{await worker.terminate()}catch(e){/* ignore */}
+  }
+  const rawText=String(result&&result.data&&result.data.text||"")
+   .replace(/\r\n?/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
+  const text=cleanOcrText(rawText,view.importDate)||rawText;
+  if(!text)throw new Error("文字を読み取れませんでした。別のスクショで試してね");
+  view.importText=text;if(ta)ta.value=text;
+  setMsg("");
+  if(btn){btn.disabled=false;btn.innerHTML=orig}
+  if(view.tab==="import")previewImport();
+ }catch(e){
+  if(btn){btn.disabled=false;btn.innerHTML=orig}
+  const reason=(e&&e.message)?e.message:String(e);
+  setMsg("スクショを読み取れませんでした（"+reason+"）。テキスト欄に直接貼り付けても取り込めるよ。");
  }
 };
 window.previewImport=()=>{
