@@ -951,6 +951,12 @@ function fixOcrMisreads(s){
   .replace(/[¥￥]\s*[Vv]\s*7/g,"チップ")
   .replace(/チ[ッツ]7(?=\d)/g,"チップ")
   .replace(/チ[ッツ][プブフ]/g,"チップ")
+  /* 生の誤読（生1.5 → 4%£1.5 / %£1.5）。前の項目の数字と合体して
+     d14 %£1.5（正: d1 生1.5）のように見えるので、%の直前の「4」は
+     生の一部として落とし、%£自体を生に戻す */
+  .replace(/(^|\s)4\s*[%％]\s*[£￡€¥￥]?\s*(?=\d)/g,"$1生")
+  .replace(/(\d+?)4\s*[%％]\s*[£￡€¥￥]?\s*(?=\d)/g,"$1生")
+  .replace(/[%％]\s*[£￡€¥￥]?\s*(?=\d)/g,"生")
   /* 項目名の誤読 */
   .replace(/マバ\s*が\s*ム/g,"マバム").replace(/マバカム/g,"マバム").replace(/マバ厶/g,"マバム")
   .replace(/マ[バパ][バパ]ム/g,"マバム")
@@ -1070,8 +1076,9 @@ function cleanOcrText(text,baseDate,captureDate){
   }
   return tokens;
  };
- let lines=String(text||"").split(/\r?\n/)
-  .map(l=>fixOcrMisreads(l).replace(/[　\s]+/g," ").trim()).filter(Boolean);
+ /* 行をまたいだ誤読（d14 / %£1.5 の折り返し等）も直せるよう、分割前に全体へ適用 */
+ let lines=fixOcrMisreads(String(text||"")).split(/\r?\n/)
+  .map(l=>l.replace(/[　\s]+/g," ").trim()).filter(Boolean);
  if(!lines.length)return "";
  /* 先頭の時刻だけの行で、次が報告でなければステータスバーの時計として落とす */
  if(lines.length>1&&/^\d{1,2}:\d{2}$/.test(lines[0])&&!isReport(lines[1]))lines=lines.slice(1);
@@ -1305,7 +1312,8 @@ function parseImport(text,baseDate){
   }
   return null;
  };
- let lines=String(text||"").split(/\r?\n/).map(normalize).filter(Boolean);
+ /* 行をまたいだ誤読（d14 / %£1.5）も直せるよう、分割前に全体へ適用 */
+ let lines=fixOcrMisreads(String(text||"")).split(/\r?\n/).map(normalize).filter(Boolean);
  const isPhoto=line=>line.replace(/\s+/g,"").includes("写真を送信しました");
  /* LINEトーク一覧形式かどうかを判定（名前+右側ラベル / 写真送信 / 繰り返す名前） */
  const namedHeaders=lines.map(headerInfo).filter(h=>h&&h.name);
@@ -1701,7 +1709,7 @@ function ocrLinesOf(data){
  return ((data&&data.lines)||[]).filter(l=>l&&l.text&&l.text.trim()&&l.bbox)
   .map(l=>({text:l.text.trim(),bbox:l.bbox}));
 }
-const OCR_REPORT_RE=/(\d{3,4}|\d{1,2}:\d{2})\s*[~～〜\-–—−]\s*(\d{3,4}|\d{1,2}:\d{2})|チップ|マバム|推しシャン|日払い|交通費|ボム|アスティ|モエ|ドンペリ|エンジェル|アルマンド|ヴーヴ|カフェパ|ポンパ|生絞り|生\d|[dD]\d/;
+const OCR_REPORT_RE=/(\d{3,4}|\d{1,2}:\d{2})\s*[~～〜\-–—−]\s*(\d{3,4}|\d{1,2}:\d{2})|チップ|マバム|推しシャン|日払い|交通費|ボム|アスティ|モエ|ドンペリ|エンジェル|アルマンド|ヴーヴ|カフェパ|ポンパ|生絞り|生\d|[%％][£￡€]|[dD]\d/;
 function looksLikeLineList(text){
  const lines=String(text||"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
  let count=0;
